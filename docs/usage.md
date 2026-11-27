@@ -137,6 +137,31 @@ short `yield_time_ms`, such as 1000. Retain the returned tool session ID to read
 output or send input; the foreground launcher remains visible as a background
 process in Codex.
 
+### Rex supervision
+
+Use `agent-sandbox run --name worker --rex` with a running local Rex server.
+The launcher finds `rex` on `PATH` or in the standard macOS application bundles.
+The launcher creates one named Rex session and starts the guest workload in a
+pane. It returns immediately, including for `--exec`, and prints the pane's full
+block ID. Choose either `--rex` or Herdr when creating a sandbox.
+
+Open the named session in the Rex app for interactive use. From the host, use
+`rex send -b BLOCK -- 'MESSAGE'` followed by `rex send-key -b BLOCK enter` to send
+a follow-up. Ask the agent to report in its terminal, then read the reply with
+`rex capture -b BLOCK --trim`. Rex handles the terminal from the host, and the
+guest uses its standard input and output.
+
+`shell` opens another pane in the same session. `stop` leaves the panes available
+for reading output, and `start` opens a new pane in that session. Keep the Rex
+session open for later launches. `delete` closes the session, as does stopping a
+sandbox created with `--rm`.
+
+`terminals --json` includes `rex_session`, `rex_server`, and Rex's `blocks`.
+Launch results include the same session and server fields and use the full Rex
+block ID for both `terminal` and `address`. Use `rex -S SERVER` to target the
+recorded server explicitly. `run --rex --json` implies detached execution. For
+JSON output on `shell` and `start`, pass `--detach`.
+
 ### Run a custom command
 
 ```sh
@@ -148,7 +173,7 @@ Put launcher options before `--exec`: every argument after it belongs literally
 to the workload. Select a shell explicitly for pipes, expansion or other shell
 syntax.
 
-Without `--detach` or `--herdr-space`, custom commands run directly through
+Outside Rex, without `--detach` or `--herdr-space`, custom commands run directly through
 `container exec`, preserving stdin, output and exit code with no hc execution
 timeout. Either option selects a managed hc terminal instead.
 
@@ -185,7 +210,7 @@ A detached launch returns this shape; IDs vary:
 | Command                 | `data` contents                                                                    |
 | ----------------------- | ---------------------------------------------------------------------------------- |
 | `run`, `start`, `shell` | `name`, `detached`, and, for managed terminals, `terminal` and qualified `address` |
-| `terminals`             | `name` and hc's terminal-list fields                                               |
+| `terminals`             | `name` and terminal-list fields from hc or Rex                                     |
 | `status`                | `sandboxes` containing `name` and `state`                                          |
 | `stop`, `delete`        | `name` after the action completes                                                  |
 | `build`                 | `engine`, `profile`, `image`                                                       |
@@ -193,8 +218,8 @@ A detached launch returns this shape; IDs vary:
 | `--help`, `--skill`     | Guidance in `text`                                                                 |
 | `--version`             | Package `name` and `version`                                                       |
 
-Managed JSON launches require explicit `--detach`, including custom commands
-using `--herdr-space`. Direct foreground `--exec` accepts piped input and keeps
+Managed JSON launches require explicit `--detach` except for `run --rex`.
+Direct foreground `--exec` accepts piped input and keeps
 the workload's exit code. Interactive `attach --json` returns a structured error
 before runtime access; use plain `attach` or `terminals --json` instead.
 
@@ -207,7 +232,7 @@ native exit status; see [scan coverage](verification.md#reports-and-scan-coverag
 Use `data.address` with host hc when `--herdr` registration is enabled; otherwise
 address guest terminals through `container exec`. See [Herdr supervision](herdr.md).
 Without `--json`, detached launches print a bare terminal ID and `terminals`
-prints hc's JSON directly, without an envelope.
+prints the terminal manager's JSON directly, without an envelope.
 
 ## Stop, restart, and delete
 

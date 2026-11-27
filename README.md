@@ -6,7 +6,7 @@ while choosing which host files it can access.
 
 No host checkout, credentials or skills are mounted by default. You can share a
 Git worktree, reuse a file-backed Codex login without another sign-in, and open
-the agent in its own Herdr space. Each sandbox keeps its tools and session state
+the agent in its own Herdr space or Rex session. Each sandbox keeps its tools and session state
 until you delete it.
 
 Version **0.2.0**. See the [changelog](CHANGELOG.md).
@@ -14,7 +14,7 @@ Version **0.2.0**. See the [changelog](CHANGELOG.md).
 ## Install
 
 You need an Apple silicon Mac supported by Apple's `container` runtime, Git and
-[mise](https://mise.jdx.dev). Herdr is optional.
+[mise](https://mise.jdx.dev). Herdr and Rex are optional.
 
 ```sh
 git clone https://github.com/jeremyhiggs/agent-sandbox.git agent-sandbox
@@ -133,8 +133,26 @@ agent-sandbox status --json
 ```
 
 JSON reserves stdout for command metadata and sends progress and workload output
-to stderr. Managed launches require explicit `--detach`; interactive `attach`
+to stderr. Managed hc launches require explicit `--detach`. Interactive `attach`
 returns a structured error in JSON mode. See [structured output](docs/usage.md#structured-output).
+
+## Open a Rex session
+
+With Rex running on the host, use `--rex` at creation to launch the sandbox in a
+dedicated Rex session and return its pane ID. `--rex` and `--herdr` are mutually
+exclusive.
+
+```sh
+pane=$(agent-sandbox run --name rex-worker --rex --agent codex \
+  --mount-git --mount-codex-auth --prompt 'Inspect the checkout and report readiness here')
+rex send -b "$pane" -- 'Run the focused tests and report the results'
+rex send-key -b "$pane" enter
+rex capture -b "$pane" --trim
+```
+
+Open the `rex-worker` session in the Rex app to use its panes interactively.
+See [Rex supervision](docs/usage.md#rex-supervision) for session lifecycle and
+JSON output.
 
 ## Reconnect, stop or delete
 

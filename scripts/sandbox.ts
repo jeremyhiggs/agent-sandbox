@@ -26,6 +26,13 @@ import { parseArgs } from "node:util";
 import { AGENTS, type Agent } from "../image/packages.ts";
 import { buildImage, DEFAULT_DNS, prepareBuild, ROOT } from "./build-os.ts";
 import { failureExitCode, run } from "./process.ts";
+import {
+  createRexSession,
+  deleteRexSession,
+  listRexBlocks,
+  type RexSession,
+  runInRex,
+} from "./rex.ts";
 import { scanImage } from "./vulnerabilities.ts";
 
 export { type Agent, PROFILES } from "../image/packages.ts";
@@ -37,6 +44,9 @@ const CODEX_AUTH_FILE = "auth.json";
 const LABEL = "dev.agent-container.managed";
 const LEGACY_LABEL = "dev.codex-sandbox.managed";
 const HERDR_LABEL = "dev.agent-container.herdr";
+const REX_SESSION_LABEL = "dev.agent-container.rex-session";
+const REX_SERVER_LABEL = "dev.agent-container.rex-server";
+const REX_AUTO_REMOVE_LABEL = "dev.agent-container.rex-auto-remove";
 const CHECKOUT_LABEL = "dev.agent-container.checkout";
 const CORE_LABEL = "dev.agent-container.hc-session";
 const CORE_SOCKET_LABEL = "dev.agent-container.hc-socket";
@@ -381,6 +391,7 @@ export type Options = {
   dns?: string;
   agent?: Agent;
   herdr: boolean;
+  rex?: boolean;
   engine?: string;
   profile?: string;
   prompt?: string;
@@ -399,6 +410,14 @@ export type Options = {
 };
 
 type Labels = Record<string, string>;
+
+function rexSession(labels: Labels): RexSession | undefined {
+  if (labels[REX_SESSION_LABEL])
+    return {
+      rex_server: labels[REX_SERVER_LABEL],
+      rex_session: labels[REX_SESSION_LABEL],
+    };
+}
 
 function hostHC(labels: Labels, args: string[]): string {
   const env: NodeJS.ProcessEnv = {
@@ -593,13 +612,6 @@ export function createSandbox(options: Options): string {
     [LABEL]: "true",
     [HERDR_LABEL]: String(options.herdr),
     [CHECKOUT_LABEL]: workdir,
-    [CORE_LABEL]: options["hc-session"] ?? process.env.HC_SESSION ?? "default",
-    [CORE_SOCKET_LABEL]: options["hc-session"]
-      ? ""
-      : (process.env.HC_SOCKET ?? ""),
-    [VIA_LABEL]: hcTransport(name, container),
-    [SPACE_LABEL]: options.herdr ? `sp${randomUUID().slice(0, 8)}` : "",
-    [TAB_LABEL]: "",
   };
   if (nested) labels[NESTED_LABEL] = "true";
   const args = [
@@ -618,12 +630,11 @@ export function createSandbox(options: Options): string {
     "--env",
     "AGENT_BROWSER_SOCKET_DIR=/tmp/agent-browser",
     "--env",
-    "HC_SOCKET=/tmp/agent-hc.sock",
-    "--env",
     `CODEX_SQLITE_HOME=${CODEX_SQLITE_HOME}`,
     "--dns",
     options.dns ?? DEFAULT_DNS,
   ];
+  if (!options.rex) args.push("--env", "HC_SOCKET=/tmp/agent-hc.sock");
   if (nested)
     args.push(
       "--user",
@@ -643,8 +654,6 @@ export function createSandbox(options: Options): string {
     );
   for (const port of options.publish ?? [])
     args.push("--publish", `127.0.0.1:${port}`);
-  for (const [key, value] of Object.entries(labels))
-    args.push("--label", `${key}=${value}`);
   if (options.rm) args.push("--rm");
   args.push("--env", `CODEX_HOME=${codex}`);
   for (const value of identity) args.push("--env", value);
@@ -660,11 +669,30 @@ export function createSandbox(options: Options): string {
       "  Codex auth is read-only: refresh/login cannot save credentials. If auth fails, renew host login and restart a persistent sandbox. With --rm, export work and save a verified handoff before stopping, then recreate it: stopping deletes guest files. Or use a sandbox without --mount-codex-auth for guest-local login. See README authentication limitations.",
     );
   }
-  run(container, [
-    ...args,
-    options.image ?? `agent-sandbox:${options.agent ?? "base"}`,
-  ]);
+  const rex = options.rex ? createRexSession(name) : undefined;
+  if (rex) {
+    labels[REX_SESSION_LABEL] = rex.rex_session;
+    labels[REX_SERVER_LABEL] = rex.rex_server;
+    if (options.rm) labels[REX_AUTO_REMOVE_LABEL] = "true";
+  } else {
+    labels[CORE_LABEL] =
+      options["hc-session"] ?? process.env.HC_SESSION ?? "default";
+    labels[CORE_SOCKET_LABEL] = options["hc-session"]
+      ? ""
+      : (process.env.HC_SOCKET ?? "");
+    labels[VIA_LABEL] = hcTransport(name, container);
+    labels[SPACE_LABEL] = options.herdr ? `sp${randomUUID().slice(0, 8)}` : "";
+    labels[TAB_LABEL] = "";
+  }
+  for (const [key, value] of Object.entries(labels))
+    args.push("--label", `${key}=${value}`);
+  let started = false;
   try {
+    run(container, [
+      ...args,
+      options.image ?? `agent-sandbox:${options.agent ?? "base"}`,
+    ]);
+    started = true;
     const directories = [home, workdir, CODEX_SQLITE_HOME];
     if (options.agent === "codex" || sharedCodex) directories.push(codex);
     if (nested) {
@@ -692,7 +720,11 @@ export function createSandbox(options: Options): string {
       ]);
     registerSandbox(name, labels);
   } catch (error) {
-    run(container, ["delete", "--force", name]);
+    try {
+      if (started) run(container, ["delete", "--force", name]);
+    } finally {
+      if (rex) deleteRexSession(rex);
+    }
     throw error;
   }
   return name;
@@ -701,7 +733,14 @@ export function createSandbox(options: Options): string {
 export function stop(name: string, remove = false): void {
   const labels = sandboxLabels(name);
   try {
-    if (labels[HERDR_LABEL] === "true" || labels[LEGACY_LABEL] === "true") {
+    const rex = rexSession(labels);
+    if (rex) {
+      if (remove || labels[REX_AUTO_REMOVE_LABEL] === "true")
+        deleteRexSession(rex);
+    } else if (
+      labels[HERDR_LABEL] === "true" ||
+      labels[LEGACY_LABEL] === "true"
+    ) {
       const machines = JSON.parse(hostHC(labels, ["machine", "ls", "--json"]));
       const machine = machines.machines.find(
         (machine: { name: string }) => machine.name === name,
@@ -746,8 +785,8 @@ async function workload(
   argv: string[],
   options: Options,
   custom: boolean,
-): Promise<{ exitCode: number; terminal?: string }> {
-  const labels = sandboxLabels(name);
+  labels: Labels,
+): Promise<{ exitCode: number; terminal?: string; rex?: RexSession }> {
   const checkout = labels[CHECKOUT_LABEL] ?? "/";
   if (options["herdr-space"]) {
     if (labels[HERDR_LABEL] !== "true")
@@ -755,6 +794,25 @@ async function workload(
     const target = appTarget(name, options);
     labels[SPACE_LABEL] = target.space;
     labels[TAB_LABEL] = target.tab;
+  }
+  const rex = rexSession(labels);
+  if (rex) {
+    const terminal = runInRex(
+      rex,
+      options.terminal ?? options.agent ?? "shell",
+      [
+        executable("container"),
+        "exec",
+        "-it",
+        "--workdir",
+        checkout,
+        name,
+        ...argv,
+      ],
+    );
+    console.error(`Rex session: ${rex.rex_session}; terminal: ${terminal}`);
+    if (!options.json) console.log(terminal);
+    return { exitCode: 0, terminal, rex };
   }
   if (directWorkload(custom, options)) {
     const exitCode = await foreground(
@@ -947,6 +1005,7 @@ export function parseInvocation(input: string[]) {
         STRING_OPTIONS.map((name) => [name, { type: "string" as const }]),
       ),
       herdr: { type: "boolean", default: false },
+      rex: { type: "boolean", default: false },
       volume: { type: "string", short: "v", multiple: true, default: [] },
       publish: { type: "string", multiple: true, default: [] },
       "no-nested-containers": { type: "boolean", default: false },
@@ -991,7 +1050,11 @@ export function parseInvocation(input: string[]) {
     )
   )
     name = requireName(options.name ?? "");
-  if (options.terminal && !/^[a-z0-9_-]{1,32}$/.test(options.terminal))
+  if (
+    options.terminal &&
+    !/^[a-z0-9_-]{1,32}$/.test(options.terminal) &&
+    !(command === "attach" && /^block:[0-9a-f-]{36}$/.test(options.terminal))
+  )
     throw new Error(
       "--terminal must be an ID or name of 1-32 lowercase letters, digits, hyphens or underscores",
     );
@@ -1007,6 +1070,17 @@ export function parseInvocation(input: string[]) {
   if (options["herdr-tab"] && !options["herdr-space"])
     throw new Error("--herdr-tab requires --herdr-space");
   if (options["herdr-space"] || options["hc-session"]) options.herdr = true;
+  if (
+    options.rex &&
+    (options.herdr ||
+      options["hc-session"] !== undefined ||
+      options["herdr-space"] !== undefined)
+  )
+    throw new Error(
+      "--rex and --herdr (including options that imply --herdr) are mutually exclusive",
+    );
+  if (options.rex && !["run", "help", "skill", "version"].includes(command))
+    throw new Error("--rex is chosen at creation with run");
   if (options["herdr-space"] && command !== "shell")
     throw new Error(
       "--herdr-space selects a terminal's space with shell; a new sandbox gets its own machine-scoped space",
@@ -1060,6 +1134,7 @@ export function parseInvocation(input: string[]) {
   if (
     options.json &&
     ["run", "start", "shell"].includes(command) &&
+    !options.rex &&
     !options.detach &&
     !directWorkload(!!custom, options)
   )
@@ -1152,6 +1227,7 @@ build / scan                  Build or scan images
   -V, --version                  Print the installed CLI version
   --rm                           Remove when the sandbox stops; chosen with run
   --herdr                        Register with host hc and show terminals in Herdr
+  --rex                          Open workloads in a local Rex session (incompatible with Herdr options)
   --hc-session NAME              Select host core session (implies --herdr)
   --herdr-space ID [--herdr-tab ID]   With shell: select a space/tab belonging to this sandbox
   --terminal ID_OR_NAME           Name a new terminal or select one to attach
@@ -1170,7 +1246,7 @@ Build/scan: --engine container|docker --profile base|codex|opencode|claude
 Foreground is the default. For hc supervision, launch directly from its host terminal with --detach --prompt.
 Exiting or detaching any terminal leaves its sandbox running. Bare invocation prints help.
 Agent? Run: agent-sandbox --skill
-JSON managed launches require --detach; interactive attach is unavailable in JSON mode.
+JSON managed launches require --detach except with run --rex; interactive attach is unavailable in JSON mode.
 Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
       if (!options.json) console.log(text);
       respond({ text });
@@ -1198,17 +1274,12 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
       return;
     }
     if (command === "terminals") {
-      sandboxLabels(existing!);
-      const text = run("container", [
-        "exec",
-        existing!,
-        "hc",
-        "ls",
-        "--all",
-        "--json",
-      ]);
+      const rex = rexSession(sandboxLabels(existing!));
+      const text = rex
+        ? listRexBlocks(rex)
+        : run("container", ["exec", existing!, "hc", "ls", "--all", "--json"]);
       if (!options.json) process.stdout.write(text);
-      respond({ ...JSON.parse(text), name: existing });
+      respond({ ...JSON.parse(text), ...rex, name: existing });
       return;
     }
     if (command === "build") {
@@ -1231,7 +1302,15 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
       respond({ engine, image, report });
       return;
     }
+    const labels = command === "run" ? undefined : sandboxLabels(existing!);
+    const rex = labels && rexSession(labels);
+    if (command === "attach" && rex)
+      throw new Error(
+        `Open Rex session ${rex.rex_session} in the Rex app to interact with this terminal`,
+      );
     if (
+      !options.rex &&
+      !rex &&
       !options.detach &&
       !directWorkload(custom, options) &&
       (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -1240,7 +1319,6 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
         "Interactive terminals require a TTY; use --detach or --exec for scripts and pipes",
       );
     if (command === "attach") {
-      sandboxLabels(existing!);
       process.exitCode = await foreground("container", [
         "exec",
         "-it",
@@ -1255,19 +1333,30 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
     if (command === "run") {
       name = createSandbox(options);
     } else if (command === "start") {
-      const labels = sandboxLabels(name);
       run("container", ["start", name]);
-      if (labels[NESTED_LABEL] === "true")
+      if (labels![NESTED_LABEL] === "true")
         prepareNestedSandbox("container", name);
-      registerSandbox(name, labels);
+      registerSandbox(name, labels!);
     }
-    const result = await workload(name, argv, options, custom);
+    const result = await workload(
+      name,
+      argv,
+      options,
+      custom,
+      labels ?? sandboxLabels(name),
+    );
     respond(
       {
         name,
-        detached: !!options.detach,
+        detached: !!(result.rex || options.detach),
+        ...result.rex,
         ...(result.terminal
-          ? { terminal: result.terminal, address: `${name}/${result.terminal}` }
+          ? {
+              terminal: result.terminal,
+              address: result.rex
+                ? result.terminal
+                : `${name}/${result.terminal}`,
+            }
           : {}),
       },
       result.exitCode,
