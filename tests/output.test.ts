@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -27,7 +28,16 @@ const fs = require('node:fs'), cp = require('node:child_process');
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.JSON_TEST_LOG, JSON.stringify(args) + '\\n');
 const name = 'json-test';
-if (args[0] === 'inspect') console.log(JSON.stringify([{configuration:{id:name,labels:process.env.JSON_TEST_LABELS ? JSON.parse(process.env.JSON_TEST_LABELS) : {'dev.agent-container.managed':'true','dev.agent-container.herdr':'false','dev.agent-container.checkout':'/workspace'}}}]));
+if (args[0] === 'system') {
+  const state = process.env.JSON_TEST_SYSTEM_STATE;
+  if (args[1] === 'status' && state && !fs.existsSync(state)) process.exit(1);
+  if (args[1] === 'start' && process.env.JSON_TEST_SYSTEM_START_FAIL) {
+    console.error('Fixture could not register the Apple Container service');
+    process.exit(7);
+  }
+  if (args[1] === 'start' && state) fs.writeFileSync(state, 'running');
+}
+else if (args[0] === 'inspect') console.log(JSON.stringify([{configuration:{id:name,labels:process.env.JSON_TEST_LABELS ? JSON.parse(process.env.JSON_TEST_LABELS) : {'dev.agent-container.managed':'true','dev.agent-container.herdr':'false','dev.agent-container.checkout':'/workspace'}}}]));
 else if (args[0] === 'image' && args[1] === 'save') {
   fs.writeFileSync(args[args.indexOf('--output')+1], JSON.stringify({image:args.at(-1),context:process.env.DOCKER_CONTEXT,host:process.env.DOCKER_HOST}));
 }
@@ -38,7 +48,7 @@ else if (args[0] === 'image' && args[1] === 'inspect') {
   if (!digest) { console.error('Unexpected image reference: ' + args.at(-1)); process.exit(8); }
   console.log(digest + ' linux/arm64');
 }
-else if (args[0] === 'ls') console.log(JSON.stringify([{configuration:{id:name,labels:{'dev.agent-container.managed':'true'},private:'must not leak'},status:{state:'running'}},{configuration:{id:'legacy',labels:{'dev.codex-sandbox.managed':'true'}},status:{state:'stopped'}},{configuration:{id:'unrelated',labels:{}},status:{state:'running'}},{configuration:{id:'boolean-label',labels:{'dev.agent-container.managed':true}},status:{state:'running'}}]));
+else if (args[0] === 'ls') console.log(process.env.JSON_TEST_LIST ?? JSON.stringify([{configuration:{id:name,labels:{'dev.agent-container.managed':'true'},private:'must not leak'},status:{state:'running'}},{configuration:{id:'legacy',labels:{'dev.codex-sandbox.managed':'true'}},status:{state:'stopped'}},{configuration:{id:'unrelated',labels:{}},status:{state:'running'}},{configuration:{id:'boolean-label',labels:{'dev.agent-container.managed':true}},status:{state:'running'}}]));
 else if (args[0] === 'exec') {
   if (args[1] === '--user') process.exit(0);
   const at = args.indexOf(name), command = args.slice(at + 1);
@@ -94,6 +104,112 @@ function invoke(args: string[], env: NodeJS.ProcessEnv, input?: string) {
     encoding: "utf8",
   });
 }
+
+test("run and start boot a stopped Apple Container service and reuse a running one", () => {
+  for (const command of ["run", "start"]) {
+    fixture((root, env) => {
+      env.JSON_TEST_SYSTEM_STATE = join(root, "container-service");
+      const launch = (subcommand: string) =>
+        invoke([subcommand, "--name", "json-test", "--detach", "--json"], env);
+      assert.equal(launch(command).status, 0);
+      assert.equal(launch(command === "run" ? "start" : "run").status, 0);
+      const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as string[]);
+      assert.deepEqual(calls.slice(0, 2), [
+        ["system", "status"],
+        ["system", "start", "--disable-kernel-install"],
+      ]);
+      assert.equal(
+        calls.filter(
+          ([group, action]) => group === "system" && action === "start",
+        ).length,
+        1,
+      );
+      assert.equal(
+        calls.filter(
+          ([group, action]) => group === "system" && action === "status",
+        ).length,
+        2,
+      );
+    });
+  }
+});
+
+test("service startup failure reports the runtime diagnostic and never starts the guest", () =>
+  fixture((root, env) => {
+    env.JSON_TEST_SYSTEM_STATE = join(root, "container-service");
+    env.JSON_TEST_SYSTEM_START_FAIL = "1";
+    const result = invoke(
+      ["run", "--name", "json-test", "--detach", "--json"],
+      env,
+    );
+    assert.equal(result.status, 7);
+    assert.match(
+      JSON.parse(result.stdout).error.message,
+      /Fixture could not register the Apple Container service/,
+    );
+    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8").trim().split("\n");
+    assert.ok(calls.every((line) => JSON.parse(line)[0] === "system"));
+  }));
+
+test("palette management lists only managed sandboxes belonging to the selected integration", () =>
+  fixture((root, env) => {
+    env.JSON_TEST_SYSTEM_STATE = join(root, "container-service");
+    const managed = { "dev.agent-container.managed": "true" };
+    const rex = { "dev.agent-container.rex-session": "session:example" };
+    const entry = (id: string, state: string, labels: object) => ({
+      configuration: { id, labels },
+      status: { state },
+    });
+    env.JSON_TEST_LIST = JSON.stringify([
+      entry("running-rex", "running", { ...managed, ...rex }),
+      entry("stopped-rex", "stopped", { ...managed, ...rex }),
+      entry("stopped-herdr", "stopped", {
+        ...managed,
+        "dev.agent-container.herdr": "true",
+      }),
+      entry("plain", "running", managed),
+      entry("unmanaged", "running", rex),
+    ]);
+    const list = (mode: string) => {
+      const result = invoke(["palette-sandboxes", mode, "--json"], env);
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout).data.sandboxes;
+    };
+    assert.deepEqual(list("--rex"), [
+      { name: "running-rex", state: "running" },
+      { name: "stopped-rex", state: "stopped" },
+    ]);
+    assert.deepEqual(list("--herdr"), [
+      { name: "stopped-herdr", state: "stopped" },
+    ]);
+    assert.equal(readFileSync(env.JSON_TEST_SYSTEM_STATE, "utf8"), "running");
+  }));
+
+test("palette context resolves an explicit checkout without starting a runtime", () =>
+  fixture((root, env) => {
+    const checkout = join(root, "Palette Project");
+    const folder = join(checkout, "src");
+    mkdirSync(folder, { recursive: true });
+    execFileSync("git", ["init", "-q", checkout]);
+    const data = (options: string[] = []) => {
+      const response = invoke(["palette-context", "--json", ...options], env);
+      assert.equal(response.status, 0, response.stderr);
+      return JSON.parse(response.stdout).data;
+    };
+    const context = data([`--mount-git=${folder}`]);
+    assert.equal(context.checkout, realpathSync(checkout));
+    assert.match(context.name, /^palette-project-[0-9a-f]{8}$/);
+    assert.deepEqual(
+      context.programs.map((entry: { id: string }) => entry.id),
+      ["shell", "codex", "opencode", "claude"],
+    );
+    assert.equal(data().checkout, null);
+    assert.equal(data([`--mount-git=${join(root, "missing")}`]).checkout, null);
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
 
 test("creation resolves host checkout identities and explicit overrides without writing Git config", () =>
   fixture((root, inherited) => {

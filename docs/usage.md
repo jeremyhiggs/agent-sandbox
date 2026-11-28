@@ -5,6 +5,7 @@ see the [README](../README.md). For file access and host supervision, see
 [sharing](sharing.md) and [Herdr](herdr.md).
 
 - [Installation](#installation)
+- [Command palettes](#command-palettes)
 - [Create and use a sandbox](#create-and-use-a-sandbox)
 - [Structured output](#structured-output)
 - [Stop, restart, and delete](#stop-restart-and-delete)
@@ -36,6 +37,55 @@ agent-sandbox --skill
 `--skill` prints bundled workflow guidance without a separate skill installation.
 The CLI version and the image's tool versions are independent.
 
+## Command palettes
+
+Run `mise run install` before enabling the palette entries. Search for
+**Launch Agent Sandbox…** in either app. Choose whether to share a Git checkout
+before launching. If you choose to share, you can select the focused local
+checkout or pick another one. On mobile, Rex asks for the checkout path on the
+host. Herdr offers a folder picker. Checkout sharing is read/write. Codex can
+also use your host login read-only. Choose a program and sandbox name, then
+confirm to open the workload in its own Rex session or Herdr space.
+
+In either app, **Start Agent Sandbox…** lists stopped sandboxes and **Stop Agent
+Sandbox…** lists running sandboxes. Each app lists its own sandboxes. Starting
+opens a shell. Stopping ends guest processes and keeps its files unless the
+sandbox was created with `--rm`.
+
+After a successful launch, start, or stop, Rex displays a confirmation and
+Herdr shows a success toast with the sandbox name.
+
+For Rex, add this line to `~/.config/rex/init.lua` (or the config selected by
+`REX_CONFIG`), then run `rex config check` and `rex config reload`.
+
+```lua
+-- Agent Sandbox palette revision: 1
+dofile(os.getenv("HOME") .. "/.local/share/agent-sandbox/palettes/rex.lua")()
+```
+
+When updating the Rex palette, change the revision comment in `init.lua` before
+running `rex config reload`. Rex clients use changes to `init.lua` to decide when
+to refresh their cached actions.
+
+If you installed to custom locations, pass the absolute path to the
+`agent-sandbox` command as the final argument and adjust the module path.
+
+For Herdr, install the palette mod. It uses `agent-sandbox` from the host's
+`PATH` and launches the sandbox locally, including when viewing a remote space.
+
+```sh
+for suffix in '' -start -stop; do
+  mod_dir="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/agent-sandbox$suffix"
+  source_dir="$HOME/.local/share/agent-sandbox/palettes/herdr$suffix"
+  mkdir -p "$mod_dir"
+  cp "$source_dir/main.js" "$source_dir/mod.json" "$mod_dir/"
+  if [ -n "$suffix" ]; then
+    cp "$source_dir/launcher.js" "$mod_dir/"
+  fi
+  herdr-app check "$mod_dir"
+done
+```
+
 ## Create and use a sandbox
 
 ```sh
@@ -49,6 +99,9 @@ agent-sandbox attach --name feature --terminal reviewer
 to one that already exists. Names use 1–50 lowercase letters, digits, hyphens or
 underscores, starting with a letter or digit. Herdr limits names to 32 characters.
 A bare CLI invocation prints help.
+
+`run` and `start` start the Apple Container service when it is stopped. The
+first-time installation commands set up the kernel and build the sandbox images.
 
 ### Starting directory and settings
 

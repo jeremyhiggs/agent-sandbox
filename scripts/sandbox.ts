@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   accessSync,
@@ -369,6 +369,43 @@ function executable(name: string): string {
   }
   throw new Error(`Required host command not found: ${name}`);
 }
+
+function ensureContainerService(container: string): void {
+  const running = () => {
+    const probe = spawnSync(container, ["system", "status"], {
+      stdio: "ignore",
+    });
+    if (probe.error) throw probe.error;
+    return probe.status === 0;
+  };
+  if (running()) return;
+
+  const startup = spawnSync(
+    container,
+    ["system", "start", "--disable-kernel-install"],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  if (startup.error) throw startup.error;
+  if (startup.status === 0) {
+    process.stderr.write(startup.stdout);
+    process.stderr.write(startup.stderr);
+    return;
+  }
+  // Another launcher may have started the service after the first probe.
+  if (running()) return;
+  const detail = startup.stderr.trim() || startup.stdout.trim();
+  throw Object.assign(
+    new Error(
+      detail
+        ? `Could not start Apple Container. ${detail}`
+        : "Could not start Apple Container.",
+    ),
+    { exitCode: startup.status ?? 1 },
+  );
+}
 export function quote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
@@ -669,6 +706,7 @@ export function createSandbox(options: Options): string {
       "  Codex auth is read-only: refresh/login cannot save credentials. If auth fails, renew host login and restart a persistent sandbox. With --rm, export work and save a verified handoff before stopping, then recreate it: stopping deletes guest files. Or use a sandbox without --mount-codex-auth for guest-local login. See README authentication limitations.",
     );
   }
+  ensureContainerService(container);
   const rex = options.rex ? createRexSession(name) : undefined;
   if (rex) {
     labels[REX_SESSION_LABEL] = rex.rex_session;
@@ -900,6 +938,37 @@ function directWorkload(custom: boolean, options: Options): boolean {
   return custom && !options.detach && !options["herdr-space"];
 }
 
+function paletteContext(path?: string) {
+  let checkout: string | undefined;
+  if (path) {
+    try {
+      checkout = checkoutRoot(resolve(path));
+    } catch {
+      // The palette can open from a non-Git folder or a deleted checkout.
+    }
+  }
+  const project = checkout
+    ? basename(checkout)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+    : "";
+  const titles = {
+    shell: "Shell",
+    codex: "Codex",
+    opencode: "OpenCode",
+    claude: "Claude Code",
+  };
+  return {
+    name: `${(project || "sandbox").slice(0, 23)}-${randomUUID().slice(0, 8)}`,
+    checkout: checkout ?? null,
+    programs: (["shell", ...AGENTS] as const).map((id) => ({
+      id,
+      title: titles[id],
+    })),
+  };
+}
+
 const STRING_OPTIONS = [
   "engine",
   "image",
@@ -972,6 +1041,8 @@ export function parseInvocation(input: string[]) {
       "attach",
       "terminals",
       "status",
+      "palette-context",
+      "palette-sandboxes",
     ].includes(args[0])
   )
     command = args.shift()!;
@@ -1079,7 +1150,12 @@ export function parseInvocation(input: string[]) {
     throw new Error(
       "--rex and --herdr (including options that imply --herdr) are mutually exclusive",
     );
-  if (options.rex && !["run", "help", "skill", "version"].includes(command))
+  if (command === "palette-sandboxes" && !options.rex && !options.herdr)
+    throw new Error("Select --rex or --herdr for palette sandboxes");
+  if (
+    options.rex &&
+    !["run", "help", "skill", "version", "palette-sandboxes"].includes(command)
+  )
     throw new Error("--rex is chosen at creation with run");
   if (options["herdr-space"] && command !== "shell")
     throw new Error(
@@ -1103,13 +1179,15 @@ export function parseInvocation(input: string[]) {
       options["mount-codex-auth"] ||
       options["mount-skills"] ||
       options.home ||
-      options["mount-git"] !== undefined ||
+      (options["mount-git"] !== undefined && command !== "palette-context") ||
       options.image ||
       options.cpus ||
       options.memory ||
       options.rm ||
       options["hc-session"] ||
-      (options.herdr && !options["herdr-space"])) &&
+      (options.herdr &&
+        !options["herdr-space"] &&
+        command !== "palette-sandboxes")) &&
     !["build", "scan", "help", "skill", "version"].includes(command)
   )
     throw new Error(
@@ -1191,6 +1269,12 @@ async function main(): Promise<void> {
       process.exitCode = exitCode;
       if (options.json) jsonResult(command, data, exitCode);
     };
+    if (command === "palette-context") {
+      const context = paletteContext(options["mount-git"]);
+      if (!options.json) console.log(JSON.stringify(context));
+      respond(context);
+      return;
+    }
     if (command === "version") {
       const { name, version } = JSON.parse(
         readFileSync(join(ROOT, "package.json"), "utf8"),
@@ -1252,19 +1336,23 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
       respond({ text });
       return;
     }
-    if (command === "status") {
+    if (command === "status" || command === "palette-sandboxes") {
+      const palette = command === "palette-sandboxes";
+      if (palette) ensureContainerService(executable("container"));
       const sandboxes: { name: string; state: string }[] = [];
       for (const item of JSON.parse(
         run("container", ["ls", "--all", "--format", "json"]),
-      ))
-        if (isManaged(item.configuration.labels)) {
-          sandboxes.push({
-            name: item.configuration.id,
-            state: item.status.state,
-          });
-          if (!options.json)
-            console.log(`${item.configuration.id}\t${item.status.state}`);
-        }
+      )) {
+        const { id, labels } = item.configuration;
+        if (!isManaged(labels)) continue;
+        if (
+          palette &&
+          !(options.rex ? rexSession(labels) : labels[HERDR_LABEL] === "true")
+        )
+          continue;
+        sandboxes.push({ name: id, state: item.status.state });
+        if (!options.json) console.log(`${id}\t${item.status.state}`);
+      }
       respond({ sandboxes });
       return;
     }
@@ -1302,6 +1390,7 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
       respond({ engine, image, report });
       return;
     }
+    if (command === "start") ensureContainerService(executable("container"));
     const labels = command === "run" ? undefined : sandboxLabels(existing!);
     const rex = labels && rexSession(labels);
     if (command === "attach" && rex)

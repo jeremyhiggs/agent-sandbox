@@ -37,6 +37,9 @@ versions, checksums and frozen dependency graphs; launching a sandbox does not
 refresh them. See [installation details](docs/usage.md#installation) and
 [reproducibility](docs/reproducibility.md).
 
+Rex and Herdr can open **Launch Agent Sandbox…** from their command palettes.
+See [palette setup](docs/usage.md#command-palettes).
+
 ## Run an agent
 
 From the checkout or linked worktree you want to share:

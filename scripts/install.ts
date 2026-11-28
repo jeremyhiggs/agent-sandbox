@@ -64,6 +64,13 @@ const files = [
   "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
+  "palettes/herdr/main.js",
+  "palettes/herdr/mod.json",
+  "palettes/herdr-start/main.js",
+  "palettes/herdr-start/mod.json",
+  "palettes/herdr-stop/main.js",
+  "palettes/herdr-stop/mod.json",
+  "palettes/rex.lua",
   ...globSync(
     [
       ".mise/locks/*/*/package.json",
@@ -86,6 +93,11 @@ for (const file of files) {
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(join(ROOT, file), target);
 }
+for (const operation of ["start", "stop"])
+  copyFileSync(
+    join(installation, "palettes/herdr/main.js"),
+    join(installation, `palettes/herdr-${operation}/launcher.js`),
+  );
 execFileSync("mise", ["trust", join(installation, "mise.toml")], {
   stdio: "inherit",
 });

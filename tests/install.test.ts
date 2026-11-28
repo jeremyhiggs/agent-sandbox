@@ -69,6 +69,13 @@ test("installation copies a standalone runtime, upgrades its shim and protects u
     for (const file of [
       "mise.lock",
       "pnpm-workspace.yaml",
+      "palettes/herdr/main.js",
+      "palettes/herdr/mod.json",
+      "palettes/herdr-start/main.js",
+      "palettes/herdr-start/mod.json",
+      "palettes/herdr-stop/main.js",
+      "palettes/herdr-stop/mod.json",
+      "palettes/rex.lua",
       ".trivyignore.yaml",
       ".mise/locks/npm-typescript/7.0.2/aube-lock.yaml",
       ".mise/locks/npm-typescript/7.0.2/package.json",
@@ -78,6 +85,14 @@ test("installation copies a standalone runtime, upgrades its shim and protects u
         readFileSync(join(ROOT, file), "utf8"),
       );
     assert.ok(!existsSync(join(installation, ".env")));
+    for (const operation of ["start", "stop"])
+      assert.equal(
+        readFileSync(
+          join(installation, `palettes/herdr-${operation}/launcher.js`),
+          "utf8",
+        ),
+        readFileSync(join(ROOT, "palettes/herdr/main.js"), "utf8"),
+      );
     assert.ok(!existsSync(join(installation, "node_modules")));
     assert.ok(!readFileSync(shim, "utf8").includes(ROOT));
     const git = spawnSync(
