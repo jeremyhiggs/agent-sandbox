@@ -81,28 +81,64 @@ return function(launcher)
     return request(context_args, env, 10)
   end
 
+  local function enter_path(title, confirm)
+    local path = answer(rex.ui.input{ title = title, placeholder = "~/path/to/folder", confirm = confirm })
+    if path == nil then return nil end
+    if path == "~" then return home end
+    if path:sub(1, 2) == "~/" then return home .. path:sub(2) end
+    if path:sub(1, 1) == "/" then return path end
+    error("Enter an absolute folder path or a path beginning with ~/.", 0)
+  end
+
+  local function choose_checkout(context, env)
+    local listing = request({ launcher, "palette-checkouts", "--json" }, env, 30)
+    while true do
+      local items = {
+        { id = "root", title = "Change search folder…", subtitle = listing.root },
+        { id = "path", title = "Enter a Git checkout path…" },
+      }
+      if type(context.checkout) == "string" then
+        table.insert(items, 1, { id = "current", title = "Use current Git checkout", subtitle = context.checkout })
+      end
+      for _, checkout in ipairs(listing.checkouts) do
+        if checkout.path ~= context.checkout then
+          items[#items + 1] = { id = checkout.path, title = checkout.title }
+        end
+      end
+      local choice = answer(rex.ui.pick{
+        title = "Which Git checkout should be shared?", placeholder = "Filter checkouts", items = items,
+      })
+      if not choice then return nil end
+      if choice == "current" then return context end
+      if choice == "root" then
+        local root = enter_path("Search folder on the Rex host", "Find checkouts")
+        if root then
+          listing = request({ launcher, "palette-checkouts", "--json", "--project-root=" .. root }, env, 30)
+        end
+      else
+        local path = choice
+        if choice == "path" then
+          path = enter_path("Git checkout path on the Rex host", "Share checkout")
+        end
+        if path then
+          local selected = launch_context(path, env)
+          if type(selected.checkout) ~= "string" or (choice ~= "path" and selected.checkout ~= path) then
+            error("No Git checkout found at " .. path, 0)
+          end
+          return selected
+        end
+      end
+    end
+  end
+
   register("launch", "Launch", "Launch a local sandbox in a new Rex session.", function(ctx, server, env)
     local access = choose_sharing("Share a Git checkout with the sandbox?", "Share a checkout read/write", "Launch without a checkout")
     if access == nil then return end
     local context = launch_context(access == "share" and focused_directory(ctx, server) or nil, env)
     local checkout
     if access == "share" then
-      local folder = "path"
-      if type(context.checkout) == "string" then
-        folder = answer(rex.ui.pick{ title = "Which Git checkout should be shared?", items = {
-          { id = "current", title = "Use current Git checkout", subtitle = context.checkout },
-          { id = "path", title = "Enter another Git checkout path" },
-        } })
-        if folder == nil then return end
-      end
-      if folder == "path" then
-        local path = answer(rex.ui.input{ title = "Git checkout path on the Rex host", placeholder = "~/path/to/checkout", confirm = "Share checkout" })
-        if path == nil then return end
-        if path:sub(1, 2) == "~/" then path = home .. path:sub(2) end
-        if path:sub(1, 1) ~= "/" then error("Enter an absolute checkout path or a path beginning with ~/.", 0) end
-        context = launch_context(path, env)
-        if type(context.checkout) ~= "string" then error("No Git checkout found at " .. path, 0) end
-      end
+      context = choose_checkout(context, env)
+      if not context then return end
       checkout = context.checkout
     end
     local program = answer(rex.ui.pick{ title = "Launch Agent Sandbox: Program", items = context.programs })

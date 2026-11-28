@@ -9,6 +9,8 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -209,6 +211,150 @@ test("palette context resolves an explicit checkout without starting a runtime",
     assert.equal(data().checkout, null);
     assert.equal(data([`--mount-git=${join(root, "missing")}`]).checkout, null);
     assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
+
+test("palette checkout discovery finds home projects and linked worktrees", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const main = join(home, "Projects", "api");
+    const linked = join(home, "Worktrees", "api-feature");
+    mkdirSync(join(home, "Projects"));
+    mkdirSync(join(home, "Worktrees"));
+    execFileSync("git", ["init", "-q", main]);
+    execFileSync("git", [
+      "-C",
+      main,
+      "worktree",
+      "add",
+      "--orphan",
+      "-qb",
+      "feature",
+      linked,
+    ]);
+
+    for (const name of [
+      ".hidden/repo",
+      "Projects/node_modules/repo",
+      "Library/repo",
+      "Projects/api/nested",
+    ]) {
+      const folder = join(home, name);
+      mkdirSync(folder, { recursive: true });
+      execFileSync("git", ["init", "-q", folder]);
+    }
+    const bare = join(home, "Projects", "bare.git");
+    execFileSync("git", ["init", "-q", "--bare", bare]);
+    const stale = join(home, "Projects", "stale");
+    mkdirSync(stale);
+    writeFileSync(join(stale, ".git"), "gitdir: /missing/gitdir\n");
+    symlinkSync(main, join(home, "checkout-alias"));
+
+    const result = invoke(["palette-checkouts", "--json"], {
+      ...env,
+      HOME: home,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).data, {
+      root: home,
+      checkouts: [
+        { title: "Projects/api", path: main },
+        { title: "Projects/api/nested", path: join(main, "nested") },
+        { title: "Worktrees/api-feature", path: linked },
+      ],
+    });
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
+
+test("palette checkout discovery limits results to the selected search folder", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const searchFolder = join(home, "Selected folder");
+    const checkout = join(searchFolder, "example");
+    mkdirSync(searchFolder);
+    execFileSync("git", ["init", "-q", checkout]);
+    execFileSync("git", ["init", "-q", join(home, "outside")]);
+    const list = (folder: string) =>
+      invoke(["palette-checkouts", "--project-root", folder, "--json"], {
+        ...env,
+        HOME: home,
+      });
+    const result = list(searchFolder);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).data, {
+      root: searchFolder,
+      checkouts: [{ title: "example", path: checkout }],
+    });
+    const missing = list(join(home, "missing"));
+    assert.equal(missing.status, 1);
+    assert.match(
+      JSON.parse(missing.stdout).error.message,
+      /checkout search folder/,
+    );
+  }));
+
+test("palette checkout discovery skips invalid repositories and still visits their children", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const broken = join(home, "broken");
+    const nested = join(broken, "nested");
+    const bare = join(home, "bare");
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(broken, ".git"), "invalid gitfile\n");
+    execFileSync("git", ["init", "-q", nested]);
+    execFileSync("git", ["init", "-q", "--bare", join(bare, ".git")]);
+
+    const result = invoke(["palette-checkouts", "--json"], {
+      ...env,
+      HOME: home,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    assert.deepEqual(JSON.parse(result.stdout).data.checkouts, [
+      { path: nested, title: "broken/nested" },
+    ]);
+  }));
+
+test("palette checkout discovery separates independent nested repos from both Git submodule layouts", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const parent = join(home, "superproject");
+    const independent = join(parent, "nested");
+    execFileSync("git", ["init", "-q", "--object-format=sha1", parent]);
+    execFileSync("git", ["init", "-q", independent]);
+
+    for (const name of ["embedded", "legacy"]) {
+      const path = `modules/${name}`;
+      execFileSync("git", ["init", "-q", join(parent, path)]);
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", parent, ...args], { stdio: "pipe" });
+      git("config", "-f", ".gitmodules", `submodule.${name}.path`, path);
+      git(
+        "config",
+        "-f",
+        ".gitmodules",
+        `submodule.${name}.url`,
+        `./${name}.git`,
+      );
+      git(
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        `160000,0123456789012345678901234567890123456789,${path}`,
+      );
+      if (name === "embedded") git("submodule", "absorbgitdirs", "--", path);
+    }
+    assert.ok(statSync(join(parent, "modules/embedded/.git")).isFile());
+    assert.ok(statSync(join(parent, "modules/legacy/.git")).isDirectory());
+
+    const result = invoke(["palette-checkouts", "--json"], {
+      ...env,
+      HOME: home,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).data.checkouts, [
+      { path: parent, title: "superproject" },
+      { path: independent, title: "superproject/nested" },
+    ]);
   }));
 
 test("creation resolves host checkout identities and explicit overrides without writing Git config", () =>

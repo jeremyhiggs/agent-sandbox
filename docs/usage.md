@@ -41,11 +41,20 @@ The CLI version and the image's tool versions are independent.
 
 Run `mise run install` before enabling the palette entries. Search for
 **Launch Agent Sandbox…** in either app. Choose whether to share a Git checkout
-before launching. If you choose to share, you can select the focused local
-checkout or pick another one. On mobile, Rex asks for the checkout path on the
-host. Herdr offers a folder picker. Checkout sharing is read/write. Codex can
-also use your host login read-only. Choose a program and sandbox name, then
+before launching. You can use the focused local checkout or filter the list of
+Git checkouts under the host's home directory. **Change search folder…** looks
+under a different folder for this launch. To share a checkout directly, enter
+its host path in Rex or use **Browse for checkout…** in Herdr. The list works
+without a focused pane, including in Rex on mobile.
+
+Discovery includes linked Git worktrees and independent nested checkouts. It
+skips unreadable or broken repositories, Git submodules, hidden folders, and
+common build and dependency folders. It skips `Library` when searching the
+default home folder. Checkout sharing is read/write. Codex
+can also use your host login read-only. Choose a program and sandbox name, then
 confirm to open the workload in its own Rex session or Herdr space.
+
+![Herdr launch dialog with program, sandbox name, and checkout sharing options](images/herdr-sandbox-launch.png)
 
 In either app, **Start Agent Sandbox…** lists stopped sandboxes and **Stop Agent
 Sandbox…** lists running sandboxes. Each app lists its own sandboxes. Starting
@@ -54,6 +63,8 @@ sandbox was created with `--rm`.
 
 After a successful launch, start, or stop, Rex displays a confirmation and
 Herdr shows a success toast with the sandbox name.
+
+![Herdr success toasts for creating, starting, and stopping sandboxes](images/herdr-sandbox-confirmations.png)
 
 For Rex, add this line to `~/.config/rex/init.lua` (or the config selected by
 `REX_CONFIG`), then run `rex config check` and `rex config reload`.

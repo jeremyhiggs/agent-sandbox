@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+- Use `--rex` to launch a sandbox in a dedicated Rex session and send messages
+  through Rex. Use `--herdr` to launch in a Herdr space and use `hc`. Choose one
+  integration per sandbox.
+- Launch, start, and stop sandboxes from the Rex and Herdr command palettes.
+  Launch asks whether to share a Git checkout and offers a searchable list of
+  projects under the host's home folder or a folder you choose. The list works
+  in Rex on mobile without a focused pane. Each successful action shows a
+  confirmation with the sandbox name. See the [command palette guide](docs/usage.md#command-palettes).
+- The launcher starts the Apple Container service on demand when creating or
+  starting a sandbox.
+
 ## 0.2.0
 
 - New sandboxes run as UID 1000 with rootless Podman and Podman Compose.

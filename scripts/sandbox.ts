@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   accessSync,
   constants,
+  type Dirent,
   existsSync,
   lstatSync,
   readdirSync,
@@ -18,6 +19,7 @@ import {
   dirname,
   join,
   posix,
+  relative,
   resolve,
   sep,
 } from "node:path";
@@ -88,20 +90,22 @@ function directory(path: string): boolean {
   return existsSync(path) && statSync(path).isDirectory();
 }
 
-function gitMetadata(path: string): string {
-  const git = executable("git");
+function gitProbe(git: string, cwd: string, args: string[]): string {
   const env = { ...process.env };
   for (const key of Object.keys(env))
     if (key.startsWith("GIT_")) delete env[key];
+  return execFileSync(git, ["rev-parse", ...args], {
+    cwd,
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+}
+
+function gitMetadata(path: string): string {
+  const git = executable("git");
   try {
-    return realpathSync(
-      execFileSync(git, ["rev-parse", "--resolve-git-dir", path], {
-        cwd: "/",
-        env,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim(),
-    );
+    return realpathSync(gitProbe(git, "/", ["--resolve-git-dir", path]).trim());
   } catch {
     throw new Error(`Invalid Git metadata directory: ${path}`);
   }
@@ -418,6 +422,7 @@ function requireName(name: string): string {
 }
 export type Options = {
   "mount-git"?: string;
+  "project-root"?: string;
   "git-name"?: string;
   "git-email"?: string;
   home?: string;
@@ -969,10 +974,70 @@ function paletteContext(path?: string) {
   };
 }
 
+const SKIP_PROJECT_DIRECTORIES = new Set([
+  "node_modules",
+  "vendor",
+  "target",
+  "build",
+  "dist",
+  "coverage",
+]);
+
+function paletteCheckouts(path?: string) {
+  const requestedRoot = path ?? homedir();
+  let root: string;
+  try {
+    root = realpathSync(requestedRoot);
+  } catch {
+    throw new Error(`Could not open checkout search folder: ${requestedRoot}`);
+  }
+  const checkouts: { path: string; title: string }[] = [];
+  const pending = [root];
+  while (pending.length) {
+    const folder = pending.pop()!;
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(folder, { withFileTypes: true });
+    } catch (error) {
+      if (folder === root) throw error;
+      continue;
+    }
+    if (entries.some(({ name }) => name === ".git")) {
+      try {
+        repositoryMounts(folder);
+        const worktrees = gitProbe(executable("git"), folder, [
+          "--show-toplevel",
+          "--show-superproject-working-tree",
+        ]);
+        // A checkout must report its own root. A submodule also reports its superproject.
+        if (worktrees === `${folder}\n`)
+          checkouts.push({
+            path: folder,
+            title: relative(root, folder) || basename(root),
+          });
+      } catch {
+        // Skip stale worktrees and repositories the launcher cannot mount.
+      }
+    }
+    for (const entry of entries) {
+      if (
+        entry.isDirectory() &&
+        !entry.name.startsWith(".") &&
+        !SKIP_PROJECT_DIRECTORIES.has(entry.name) &&
+        !(folder === root && !path && entry.name === "Library")
+      )
+        pending.push(join(folder, entry.name));
+    }
+  }
+  checkouts.sort((a, b) => a.title.localeCompare(b.title));
+  return { root, checkouts };
+}
+
 const STRING_OPTIONS = [
   "engine",
   "image",
   "mount-git",
+  "project-root",
   "git-name",
   "git-email",
   "home",
@@ -1042,6 +1107,7 @@ export function parseInvocation(input: string[]) {
       "terminals",
       "status",
       "palette-context",
+      "palette-checkouts",
       "palette-sandboxes",
     ].includes(args[0])
   )
@@ -1114,6 +1180,13 @@ export function parseInvocation(input: string[]) {
   }
   if (options["mount-git"] === "")
     throw new Error("--mount-git requires a nonempty path");
+  if (
+    options["project-root"] !== undefined &&
+    (!options["project-root"] || command !== "palette-checkouts")
+  )
+    throw new Error(
+      "--project-root requires a directory with palette-checkouts",
+    );
   if (!command) throw new Error("Choose a command; run agent-sandbox --help");
   if (
     ["run", "start", "stop", "delete", "shell", "attach", "terminals"].includes(
@@ -1273,6 +1346,12 @@ async function main(): Promise<void> {
       const context = paletteContext(options["mount-git"]);
       if (!options.json) console.log(JSON.stringify(context));
       respond(context);
+      return;
+    }
+    if (command === "palette-checkouts") {
+      const listing = paletteCheckouts(options["project-root"]);
+      if (!options.json) console.log(JSON.stringify(listing));
+      respond(listing);
       return;
     }
     if (command === "version") {

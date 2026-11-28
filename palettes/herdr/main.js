@@ -48,6 +48,9 @@ export default class SandboxLauncher extends View {
     }
     this.name = InputState.new({ placeholder: "Sandbox name" });
     this.prompt = InputState.new({ placeholder: "Initial prompt (optional)" });
+    this.checkoutFilter = InputState.new({ placeholder: "Filter checkouts" });
+    this.checkoutFilter.on("change", (_event, cx) => cx.notify());
+    this.checkoutPicker = null;
     this.program = "shell";
     this.shareCheckout = null;
     this.shareAuth = false;
@@ -70,25 +73,51 @@ export default class SandboxLauncher extends View {
     });
   }
 
-  chooseCheckout(cx) {
+  loadCheckouts(cx, changeRoot = false) {
+    this.checkoutPicker ??= { root: null, checkouts: [] };
     this.busy = true;
     this.error = "";
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const folder = await pickFolder({ prompt: "Share Git Checkout" });
+        const args = ["palette-checkouts"];
+        if (changeRoot) {
+          const root = await pickFolder({ prompt: "Search This Folder" });
+          if (!root) return;
+          args.push(`--project-root=${root}`);
+        }
+        this.checkoutPicker = await request(args, 30_000);
+        this.checkoutFilter.set_value("");
+      } catch (error) {
+        this.error = error.message;
+      } finally {
+        this.busy = false;
+        cx.notify();
+      }
+    });
+  }
+
+  chooseCheckout(cx, checkout) {
+    this.busy = true;
+    this.error = "";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const folder =
+          checkout ?? (await pickFolder({ prompt: "Share Git Checkout" }));
         if (folder) {
           this.shareCheckout = null;
           const context = await request(
             ["palette-context", `--mount-git=${folder}`],
             10_000,
           );
-          if (!context.checkout)
+          if (!context.checkout || (checkout && context.checkout !== checkout))
             throw new Error(`No Git checkout found at ${folder}`);
           if (this.name.value() === this.context.name)
             this.name.set_value(context.name);
           this.context = context;
           this.shareCheckout = context.checkout;
+          this.checkoutPicker = null;
         }
       } catch (error) {
         this.error = error.message;
@@ -221,11 +250,73 @@ export default class SandboxLauncher extends View {
           .font_semibold()
           .child(
             this.operation?.title ??
-              (this.managing
-                ? "Manage Agent Sandboxes"
-                : "Launch Agent Sandbox"),
+              (this.checkoutPicker
+                ? "Share Git Checkout"
+                : this.managing
+                  ? "Manage Agent Sandboxes"
+                  : "Launch Agent Sandbox"),
           ),
       );
+
+    if (this.checkoutPicker) {
+      const { root, checkouts } = this.checkoutPicker;
+      const query = this.checkoutFilter.value().trim().toLowerCase();
+      const matches = checkouts.filter(({ title }) =>
+        title.toLowerCase().includes(query),
+      );
+      if (root) content.child(label(`Search folder: ${root}`));
+      content.child(input(this.checkoutFilter, "Filter checkouts"));
+      if (matches.length) {
+        content.child(
+          v_flex()
+            .gap(6)
+            .max_h(300)
+            .overflow_y_scroll()
+            .children(
+              matches.map(({ path, title }) =>
+                button(path, div().truncate().child(title))
+                  .tooltip(path)
+                  .disabled(this.busy)
+                  .on_click((_event, cx) => this.chooseCheckout(cx, path)),
+              ),
+            ),
+        );
+      } else if (!this.error) {
+        content.child(
+          label(
+            this.busy ? "Finding checkouts…" : "No matching Git checkouts.",
+          ),
+        );
+      }
+      if (this.error)
+        content.child(
+          div().text_size(12).text_color(colors.blocked).child(this.error),
+        );
+      return content.child(
+        h_flex()
+          .gap(8)
+          .child(
+            button("change-project-root", "Change search folder…")
+              .disabled(this.busy)
+              .on_click((_event, cx) => this.loadCheckouts(cx, true)),
+          )
+          .child(
+            button("browse-checkout", "Browse for checkout…")
+              .disabled(this.busy)
+              .on_click((_event, cx) => this.chooseCheckout(cx)),
+          )
+          .child(div().flex_1())
+          .child(
+            button("back", "Back")
+              .disabled(this.busy)
+              .on_click((_event, cx) => {
+                this.checkoutPicker = null;
+                this.error = "";
+                cx.notify();
+              }),
+          ),
+      );
+    }
 
     if (this.managing) {
       if (this.stopTarget) {
@@ -393,7 +484,7 @@ export default class SandboxLauncher extends View {
           current ? "Choose another…" : "Choose checkout…",
         )
           .disabled(this.busy)
-          .on_click((_event, cx) => this.chooseCheckout(cx)),
+          .on_click((_event, cx) => this.loadCheckouts(cx)),
       );
       content.child(label("Share a Git checkout read/write?")).child(choices);
       if (current) content.child(label(current));
