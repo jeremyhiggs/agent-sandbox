@@ -10,9 +10,10 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { failureExitCode, run } from "./process.ts";
+import { failureExitCode, run } from "../../../scripts/process.ts";
 
-const ROOT = join(import.meta.dirname, "..");
+import { ROOT } from "./paths.ts";
+
 const ignorefile = join(ROOT, ".trivyignore.yaml");
 const severities = "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL";
 export const POLICY_EXIT_CODE = 42;

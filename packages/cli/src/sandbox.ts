@@ -1,8 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
-  accessSync,
-  constants,
   type Dirent,
   existsSync,
   lstatSync,
@@ -15,7 +13,6 @@ import {
 import { homedir } from "node:os";
 import {
   basename,
-  delimiter,
   dirname,
   join,
   posix,
@@ -25,37 +22,43 @@ import {
 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { AGENTS, type Agent } from "../image/packages.ts";
-import { copyAgyAuth, readAgyAuth } from "./agy-auth.ts";
-import { buildImage, DEFAULT_DNS, prepareBuild, ROOT } from "./build-os.ts";
-import { failureExitCode, run } from "./process.ts";
+import { executable, failureExitCode, run } from "../../../scripts/process.ts";
+import {
+  appTarget,
+  CORE_LABEL,
+  CORE_SOCKET_LABEL,
+  HERDR_LABEL,
+  hcTransport,
+  hostHC,
+  registerSandbox,
+  SPACE_LABEL,
+  sameTransport,
+  TAB_LABEL,
+  VIA_LABEL,
+} from "../../herdr/host.ts";
 import {
   createRexSession,
   deleteRexSession,
   listRexBlocks,
   type RexSession,
   runInRex,
-} from "./rex.ts";
+} from "../../rex/session.ts";
+import { AGENTS, type Agent } from "../image/packages.ts";
+import { copyAgyAuth, readAgyAuth } from "./agy-auth.ts";
+import { buildImage, DEFAULT_DNS, prepareBuild } from "./build-os.ts";
+import { ROOT } from "./paths.ts";
 import { scanImage } from "./vulnerabilities.ts";
 
-export { type Agent, PROFILES } from "../image/packages.ts";
-export { buildImage, DEFAULT_DNS, prepareBuild, ROOT } from "./build-os.ts";
-export { run } from "./process.ts";
-export { scanImage } from "./vulnerabilities.ts";
+export { quote, run } from "../../../scripts/process.ts";
+export { ROOT } from "./paths.ts";
 export const CODEX_SQLITE_HOME = "/var/lib/agent-sandbox/codex";
 const CODEX_AUTH_FILE = "auth.json";
 const LABEL = "dev.agent-container.managed";
 const LEGACY_LABEL = "dev.codex-sandbox.managed";
-const HERDR_LABEL = "dev.agent-container.herdr";
 const REX_SESSION_LABEL = "dev.agent-container.rex-session";
 const REX_SERVER_LABEL = "dev.agent-container.rex-server";
 const REX_AUTO_REMOVE_LABEL = "dev.agent-container.rex-auto-remove";
 const CHECKOUT_LABEL = "dev.agent-container.checkout";
-const CORE_LABEL = "dev.agent-container.hc-session";
-const CORE_SOCKET_LABEL = "dev.agent-container.hc-socket";
-const VIA_LABEL = "dev.agent-container.hc-via";
-const SPACE_LABEL = "dev.agent-container.herdr-space";
-const TAB_LABEL = "dev.agent-container.herdr-tab";
 const NESTED_LABEL = "dev.agent-container.nested-containers";
 const NESTED_HOME = "/var/lib/agent-sandbox/podman";
 const NESTED_RUNTIME = "/run/agent-sandbox-podman";
@@ -364,18 +367,7 @@ export function checkoutRoot(path: string): string {
     current = parent;
   }
 }
-function executable(name: string): string {
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    const path = join(dir, name);
-    try {
-      accessSync(path, constants.X_OK);
-      return resolve(path);
-    } catch {}
-  }
-  throw new Error(`Required host command not found: ${name}`);
-}
-
-function ensureContainerService(container: string): void {
+export function ensureContainerService(container: string): void {
   const running = () => {
     const probe = spawnSync(container, ["system", "status"], {
       stdio: "ignore",
@@ -410,9 +402,6 @@ function ensureContainerService(container: string): void {
     ),
     { exitCode: startup.status ?? 1 },
   );
-}
-export function quote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 function requireName(name: string): string {
   if (!/^[a-z0-9][a-z0-9_-]{0,49}$/.test(name))
@@ -461,52 +450,6 @@ function rexSession(labels: Labels): RexSession | undefined {
       rex_server: labels[REX_SERVER_LABEL],
       rex_session: labels[REX_SESSION_LABEL],
     };
-}
-
-function hostHC(labels: Labels, args: string[]): string {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    HC_SESSION: labels[CORE_LABEL] || "default",
-  };
-  // An explicit core session must not be overridden by an inherited socket.
-  delete env.HC_SOCKET;
-  if (labels[CORE_SOCKET_LABEL]) env.HC_SOCKET = labels[CORE_SOCKET_LABEL];
-  return execFileSync("hc", args, {
-    encoding: "utf8",
-    stdio: ["inherit", "pipe", "inherit"],
-    env,
-  });
-}
-
-function registerSandbox(name: string, labels: Labels): void {
-  if (labels[HERDR_LABEL] !== "true") return;
-  executable("hc");
-  const machines = JSON.parse(hostHC(labels, ["machine", "ls", "--json"]));
-  const via = labels[VIA_LABEL] || hcTransport(name);
-  const existing = machines.machines.find(
-    (machine: { name: string }) => machine.name === name,
-  );
-  if (existing) {
-    if (sameTransport(existing, via)) return;
-    throw new Error(
-      `hc machine name already exists with another transport: ${name}`,
-    );
-  }
-  hostHC(labels, ["machine", "add", "--name", name, "--via", via]);
-}
-
-function hcTransport(
-  name: string,
-  container = executable("container"),
-): string {
-  return [container, "exec", "-i", name, "sh", "-c"].map(quote).join(" ");
-}
-
-function sameTransport(
-  machine: { via?: boolean; target?: string },
-  via: string,
-): boolean {
-  return machine.via === true && machine.target === via;
 }
 
 function gitIdentityEnvironment(
@@ -581,35 +524,6 @@ function sandboxLabels(name: string): Labels {
   if (!isManaged(labels))
     throw new Error(`Guest is not owned by this launcher: ${name}`);
   return labels;
-}
-
-function appTarget(
-  name: string,
-  options: Options,
-): { space: string; tab: string } {
-  const prefix = name + "/";
-  if (!options["herdr-space"]?.startsWith(prefix))
-    throw new Error(
-      `Herdr spaces are scoped to a machine; choose a space belonging to ${name}. Use --hc-session at creation to choose the host core.`,
-    );
-  const spaces = JSON.parse(run("herdr-app", ["ls"])).spaces;
-  const space = spaces.find(
-    (space: { id: string }) => space.id === options["herdr-space"],
-  );
-  if (!space)
-    throw new Error(`Herdr space not found: ${options["herdr-space"]}`);
-  const tab = options["herdr-tab"];
-  if (
-    tab &&
-    (!tab.startsWith(prefix) ||
-      !space.tabs.some((item: { id: string }) => item.id === tab))
-  )
-    throw new Error(`Herdr tab is not in that space: ${tab}`);
-  // The app prefixes guest labels with the registered machine name itself.
-  return {
-    space: space.id.slice(prefix.length),
-    tab: tab?.slice(prefix.length) ?? "",
-  };
 }
 
 function prepareNestedSandbox(
@@ -1578,7 +1492,8 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
 
 if (
   process.argv[1] &&
-  pathToFileURL(resolve(process.argv[1])).href === import.meta.url
+  existsSync(process.argv[1]) &&
+  pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url
 ) {
   main().catch((error: Error) => {
     console.error(error.message);

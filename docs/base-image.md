@@ -9,7 +9,7 @@ image locks and [verification](verification.md) for checks.
 
 Wolfi provides a glibc-based environment for the bundled Linux agent CLIs and
 browser. Its packages are assembled with apko and pinned by architecture in
-`image/apko.lock.json`. The image checks enforce the package inventory, tool
+`packages/cli/image/apko.lock.json`. The image checks enforce the package inventory, tool
 versions and the OpenSSH minimum version.
 
 Glibc helps with common prebuilt Linux tools, but does not guarantee compatibility

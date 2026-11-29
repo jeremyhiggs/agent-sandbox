@@ -9,14 +9,14 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { PROFILES } from "../image/packages.ts";
 
-export const ROOT = resolve(import.meta.dirname, "..");
+import { ROOT } from "./paths.ts";
 export const DEFAULT_DNS = process.env.CONTAINER_DNS ?? "1.1.1.1";
 
 export function prepareBuild(stdout: 1 | 2 = 1): string {
-  execFileSync("node", [join(ROOT, "scripts", "check-locks.ts")], {
+  execFileSync("node", [join(import.meta.dirname, "check-locks.ts")], {
     stdio: ["inherit", stdout, 2],
   });
   return buildOS(stdout);
@@ -65,7 +65,6 @@ export function buildImage(
 }
 
 export function buildOS(stdout: 1 | 2 = 1): string {
-  const root = join(import.meta.dirname, "..");
   const arch =
     process.arch === "arm64"
       ? "arm64"
@@ -74,7 +73,7 @@ export function buildOS(stdout: 1 | 2 = 1): string {
         : undefined;
   assert.ok(arch, "Unsupported build host architecture");
   const output = mkdtempSync(join(tmpdir(), "agent-os-"));
-  const sbom = join(root, ".artifacts", "apko", "sbom", arch, basename(output));
+  const sbom = join(ROOT, ".artifacts", "apko", "sbom", arch, basename(output));
   mkdirSync(sbom, { recursive: true });
   try {
     execFileSync(
@@ -84,15 +83,15 @@ export function buildOS(stdout: 1 | 2 = 1): string {
         "--arch",
         arch,
         "--lockfile",
-        "image/apko.lock.json",
+        "packages/cli/image/apko.lock.json",
         "--vcs=false",
         "--sbom-path",
         sbom,
-        "image/apko.yaml",
+        "packages/cli/image/apko.yaml",
         "agent-sandbox:os",
         output,
       ],
-      { cwd: root, stdio: ["inherit", stdout, 2] },
+      { cwd: ROOT, stdio: ["inherit", stdout, 2] },
     );
     function blob(digest: string): string {
       assert.match(digest, /^sha256:[a-f0-9]{64}$/);
@@ -121,10 +120,10 @@ export function buildOS(stdout: 1 | 2 = 1): string {
     );
     const source = blob(layer.digest);
     const archive = `.artifacts/os-${arch}-${layer.digest.slice(7)}.tar.gz`;
-    const staging = join(root, archive + "." + basename(output) + ".tmp");
+    const staging = join(ROOT, archive + "." + basename(output) + ".tmp");
     try {
       copyFileSync(source, staging);
-      renameSync(staging, join(root, archive));
+      renameSync(staging, join(ROOT, archive));
     } finally {
       rmSync(staging, { force: true });
     }

@@ -15,8 +15,8 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { ROOT } from "./build-os.ts";
-import { quote } from "./sandbox.ts";
+import { quote } from "../../scripts/process.ts";
+import { CLI_ENTRY, ROOT } from "../cli/src/paths.ts";
 
 type AppStatus = { errors: string[]; overlays: string[] };
 type Guest = {
@@ -130,22 +130,22 @@ try {
   );
   writeFileSync(
     join(bin, "agent-sandbox"),
-    `#!/bin/sh\nexport HOME=${quote(homedir())} HC_SESSION=${quote(env.HC_SESSION!)} HC_SOCKET=${quote(env.HC_SOCKET!)}\nif [ "$1" = run ]; then set -- "$@" ${quote(`--home=${home}`)}; fi\nexec ${quote(process.execPath)} ${quote(join(ROOT, "scripts", "sandbox.ts"))} "$@"\n`,
+    `#!/bin/sh\nexport HOME=${quote(homedir())} HC_SESSION=${quote(env.HC_SESSION!)} HC_SOCKET=${quote(env.HC_SOCKET!)}\nif [ "$1" = run ]; then set -- "$@" ${quote(`--home=${home}`)}; fi\nexec ${quote(process.execPath)} ${quote(CLI_ENTRY)} "$@"\n`,
     { mode: 0o700 },
   );
   for (const operation of ["", "-stop", "-start"]) {
     const dir = join(appHome, "mods", `agent-sandbox${operation}`);
-    const source = join(ROOT, "palettes", `herdr${operation}`);
+    const source = join(import.meta.dirname, operation.slice(1) || "launch");
     mkdirSync(dir, { recursive: true });
     copyFileSync(join(source, "mod.json"), join(dir, "mod.json"));
     copyFileSync(join(source, "main.js"), join(dir, "view.js"));
     if (operation)
       copyFileSync(
-        join(ROOT, "palettes", "herdr", "main.js"),
+        join(import.meta.dirname, "launch", "main.js"),
         join(dir, "launcher.js"),
       );
     copyFileSync(
-      join(ROOT, "scripts", "fixtures", "herdr-screenshots.js"),
+      join(import.meta.dirname, "fixtures", "screenshots.js"),
       join(dir, "fixture.js"),
     );
     writeFileSync(

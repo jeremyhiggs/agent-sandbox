@@ -22,7 +22,7 @@ import {
   ROOT,
   repositoryMounts,
   withSymlinkTargets,
-} from "../scripts/sandbox.ts";
+} from "../packages/cli/src/sandbox.ts";
 
 function fixture(fn: (root: string) => void) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-test-")));
@@ -110,7 +110,7 @@ if (args.includes('ls') && !args.includes('block')) console.log(JSON.stringify({
         execFileSync(
           process.execPath,
           [
-            join(ROOT, "scripts", "sandbox.ts"),
+            join(ROOT, "packages/cli/src/sandbox.ts"),
             command,
             "--name",
             "worker",
@@ -837,7 +837,7 @@ test("Herdr names fail before filesystem or container access when too long", () 
 test("bare invocation prints help without creating a sandbox", () => {
   const output = execFileSync(
     process.execPath,
-    [join(ROOT, "scripts", "sandbox.ts")],
+    [join(ROOT, "packages/cli/src/sandbox.ts")],
     {
       env: { ...process.env, PATH: "" },
       encoding: "utf8",
@@ -850,7 +850,7 @@ test("--skill reads the bundled guidance outside a checkout without host tools",
   fixture((root) => {
     const output = execFileSync(
       process.execPath,
-      [join(ROOT, "scripts", "sandbox.ts"), "--skill"],
+      [join(ROOT, "packages/cli/src/sandbox.ts"), "--skill"],
       {
         cwd: root,
         env: { ...process.env, PATH: "" },
@@ -1038,7 +1038,7 @@ test("CLI selections launch the requested executable without implicit host-state
       execFileSync(
         process.execPath,
         [
-          join(ROOT, "scripts", "sandbox.ts"),
+          join(ROOT, "packages/cli/src/sandbox.ts"),
           "run",
           "--name",
           "agent-test",

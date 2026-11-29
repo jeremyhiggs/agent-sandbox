@@ -11,8 +11,8 @@ import {
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { ROOT } from "./build-os.ts";
-import { bundledRexBinary } from "./rex.ts";
+import { CLI_ENTRY, ROOT } from "../cli/src/paths.ts";
+import { bundledRexBinary } from "./session.ts";
 
 const { values } = parseArgs({
   options: {
@@ -148,7 +148,7 @@ try {
     "xcrun",
     "swiftc",
     "-parse-as-library",
-    join(ROOT, "scripts", "screenshot-window.swift"),
+    join(import.meta.dirname, "screenshot-window.swift"),
     "-o",
     driver,
   );
@@ -217,13 +217,7 @@ try {
 } finally {
   try {
     if (confirmedLaunch && guest())
-      run(
-        process.execPath,
-        join(ROOT, "scripts", "sandbox.ts"),
-        "delete",
-        "--name",
-        name,
-      );
+      run(process.execPath, CLI_ENTRY, "delete", "--name", name);
   } finally {
     try {
       if (fixture) rex("kill", fixture);

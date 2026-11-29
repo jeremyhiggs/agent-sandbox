@@ -1,5 +1,5 @@
 import { accessSync, constants } from "node:fs";
-import { run } from "./process.ts";
+import { run } from "../../scripts/process.ts";
 
 export type RexSession = { rex_server: string; rex_session: string };
 

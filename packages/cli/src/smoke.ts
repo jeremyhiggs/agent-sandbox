@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { AGENTS } from "../image/packages.ts";
-import { quote, ROOT, run } from "./sandbox.ts";
+import { quote, run } from "./sandbox.ts";
 
 const { values } = parseArgs({ options: { cli: { type: "string" } } });
 const root = realpathSync(mkdtempSync(join(tmpdir(), "agent-smoke-")));
@@ -26,7 +26,7 @@ const home = join(root, "home"),
   main = join(root, "main"),
   work = join(root, "linked worktree");
 const binary = values.cli ?? process.execPath;
-const prefix = values.cli ? [] : [join(ROOT, "scripts", "sandbox.ts")];
+const prefix = values.cli ? [] : [join(import.meta.dirname, "sandbox.ts")];
 const attemptedNames = new Set<string>();
 const guestName = (suffix: string) => `ac-smoke-${process.pid}-${suffix}`;
 let coreStarted = false;

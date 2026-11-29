@@ -11,6 +11,17 @@ until you delete it.
 
 Version **0.3.0**. See the [changelog](CHANGELOG.md).
 
+## Repository layout
+
+| Workspace               | Owns                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------- |
+| [CLI](packages/cli)     | The `agent-sandbox` command, standalone installer, sandbox images, and launcher checks |
+| [Herdr](packages/herdr) | The Herdr palette, host Core integration, and Herdr checks                             |
+| [Rex](packages/rex)     | The Rex palette, session integration, and Rex checks                                   |
+
+Run `mise` tasks from the repository root. The workspaces share the root
+release version and the standalone installation.
+
 ## Install
 
 You need an Apple silicon Mac supported by Apple's `container` runtime, Git and
@@ -23,10 +34,8 @@ mise trust
 mise install --locked
 mise run setup
 container system start
-mise run build
 mise run check
 mise run check:image
-mise run scan
 mise run install
 ```
 
@@ -207,5 +216,6 @@ guest; their authenticated workflows have not been verified. See
 - [Base image](docs/base-image.md): Wolfi packages and compatibility limits.
 
 Run `agent-sandbox --help` for command options or `agent-sandbox --skill` for
-bundled agent guidance. For development, start with `mise run check` and
-`mise run audit`; follow [AGENTS.md](AGENTS.md) before committing or publishing.
+bundled agent guidance. Run `mise run check ::: audit` for source checks and
+audits, and `mise run test:smoke` for the CLI, Herdr, and Rex smoke tests on a
+Mac. Follow [AGENTS.md](AGENTS.md) before committing or publishing.

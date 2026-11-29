@@ -27,7 +27,7 @@ jobs:
       - name: Check source, locks, and browser advisories
         run: mise run check
       - name: Verify Docker build context
-        run: mise run smoke:context:ci
+        run: mise run check:image:context:ci
       - name: Detect a version bump
         id: release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -77,7 +77,7 @@ jobs:
         run: mise run build:ci
       - name: Check browser and agent separation in every image
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: mise run check:image:ci
+        run: mise run check:image:runtime:ci
       - name: Scan OS and language dependencies
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: mise run scan:ci

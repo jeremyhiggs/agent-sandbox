@@ -19,15 +19,15 @@ dependencies changed, run `mise install --locked` and `mise run setup` first.
 Normal verification must not refresh locks.
 
 ```sh
-mise run check
-mise run audit
+mise run check ::: audit
 ```
 
 `check` covers formatting, lint, type checks, unit tests, lock consistency and
 the live Chrome advisory audit. Chrome fails on published Medium or higher fixes
 in a newer Linux stable release. The audit requires network access. `audit`
 checks root and profile pnpm graphs, mise tools against OSV, repository Trivy
-findings and Chrome advisories.
+findings and Chrome advisories. Running both tasks together runs the shared
+Chrome advisory check once.
 
 Use `mise run fmt` to apply formatting and `mise run lint` to check it and run
 the linters. Run `mise run typecheck` from the source checkout to check
@@ -61,22 +61,17 @@ Other publication checks remain defined in [AGENTS.md](../AGENTS.md).
 
 ## Image checks
 
-Guest launches and launcher smoke tests use Apple Container. Docker is also
-supported for image checks and CI. Use Docker when available for the CI-equivalent
-pre-push checks; otherwise use the Apple variants.
+Run `mise run check:image` to verify images with Apple Container, the runtime
+used by the launcher and its smoke tests. Linux CI uses Docker. Run
+`mise run check:image docker` to reproduce the CI image checks locally.
 
-Run the chosen column in order:
+The task checks the build context, builds `base`, `codex`, `opencode`, `claude`,
+and `agy`, then runs the runtime checks and scans. It still scans if a runtime
+check fails. Report the architecture you tested. The two runtimes have separate
+image stores.
 
-| Step                 | Apple Container          | Docker                      |
-| -------------------- | ------------------------ | --------------------------- |
-| Verify context       | `mise run smoke:context` | `mise run smoke:context:ci` |
-| Build all profiles   | `mise run build`         | `mise run build:ci`         |
-| Check runtime        | `mise run check:image`   | `mise run check:image:ci`   |
-| Scan vulnerabilities | `mise run scan`          | `mise run scan:ci`          |
-
-Check runtime availability before reporting a command unavailable. Build before
-checking or scanning, and cover `base`, `codex`, `opencode`, `claude`, and `agy`.
-An arm64 run does not verify amd64; report the architecture actually tested.
+Use `mise run check:image:runtime` for runtime checks against existing Apple
+Container images. Use `mise run check:image:runtime:ci` for Docker images.
 
 Use `mise run scan:json` for the focused Apple base-image scan through the JSON
 CLI path. It runs the same policy gate, keeps native reports, and sends scanner
@@ -95,7 +90,7 @@ close the browser. See [reproducibility](reproducibility.md) for locks and hashe
 
 ## Lifecycle, mounts, and terminals
 
-After building the base image, `mise run smoke:nested` verifies a rootless
+After building the base image, `mise run test:nested` verifies a rootless
 Podman build, a standalone container and a two-service Compose stack in a
 disposable Apple guest. It builds from a shared linked worktree and tests inner
 read/write and read-only bind mounts alongside synthetic Codex auth and skills
@@ -109,16 +104,12 @@ image store and do not prepare these launcher tests.
 For launcher, mounts, persistence, terminal or hc integration changes:
 
 ```sh
-mise run smoke
+mise run test:smoke:cli
 ```
 
-For installer/shim changes, test a disposable installation and its installed CLI.
-The normal installed-launcher check is:
-
-```sh
-mise run install
-mise run smoke:cli
-```
+For installer/shim changes, run `mise run test:install`. It installs the current
+checkout into temporary directories, runs the CLI lifecycle smoke against that
+exact executable, and removes the installation afterward.
 
 The harness uses a disposable linked worktree, fake credentials and scratch hc
 configuration in a separate session. It preserves the normal host core and
@@ -150,20 +141,26 @@ auth-parent export and refresh limits remain in effect; see
 
 ## Local integration smoke tests
 
-Run the Herdr and Rex smoke tests before every release. Both use Apple Container
-and the local `agent-sandbox:base` image. Build the image from the revision
-you are testing with `mise run build`.
+Run `mise run test:smoke` to run the CLI, Herdr, and Rex smoke tests in order.
+The suite needs an Apple silicon Mac with Git, Apple Container, and locally built
+images. Build them from the revision you are testing with `mise run build`.
+The focused Herdr and Rex checks need only `agent-sandbox:base`. They start the
+Apple Container service if needed and check prerequisites before creating a
+sandbox.
 
 ### Herdr app
 
-With Herdr already open, run `mise run smoke:herdr`. It checks two terminals in a
-sandbox's existing app space/tab without changing the selected session, then
-removes its own guest and registration. It uses no agent login.
+Install `Herdr.app` in `/Applications` and put `hc` on `PATH`. From a logged-in
+macOS desktop session, run `mise run test:smoke:herdr`. It starts a hidden Herdr
+instance with its own app profile and Core socket. It checks that two sandbox
+terminals join the same space and tab while a fixture tab stays selected. It then
+cleans up the sandbox and test instance. It uses no agent login.
 
 ### Rex
 
-With Rex or Rex Beta installed, run `mise run smoke:rex`. It starts its own Rex
-server on a temporary Unix socket. The test mounts a fixture checkout, sends
+With Rex or Rex Beta installed, or `rex` on `PATH`, run `mise run test:smoke:rex`. It
+starts its own Rex server on a temporary Unix socket and can run without the
+Rex app open. The test mounts a fixture checkout, sends
 input to a real sandbox through Rex and checks the reply. It verifies that a
 second pane and a restart reuse the session, then checks that deleting the
 sandbox closes the session. It uses no agent login.
@@ -200,7 +197,7 @@ checkpoints.
 
 ### Codex lifecycle
 
-`mise run smoke:codex` uses real subscription requests and is opt-in, outside
+`mise run test:codex:live` uses real subscription requests and is opt-in, outside
 routine pre-push checks and CI. It requires:
 
 - An existing file-backed host ChatGPT login and installed shared agent skills.
@@ -290,12 +287,11 @@ does not prove that a run passed. There are no automated dependency-update PRs.
 
 ## Releases
 
-Before merging a version bump to `main`, run both live integration tests on
-an Apple silicon Mac from the release candidate and confirm they pass.
+Before merging a version bump to `main`, run the CLI, Herdr, and Rex smoke tests
+on an Apple silicon Mac from the release candidate and confirm they pass.
 
 ```sh
-mise run smoke:herdr
-mise run smoke:rex
+mise run test:smoke
 ```
 
 This is a local release requirement. The Linux CI jobs cover the source, audits,

@@ -1,0 +1,5 @@
+{
+  "name": "@agent-sandbox/rex",
+  "private": true,
+  "type": "module"
+}

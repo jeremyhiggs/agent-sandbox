@@ -16,9 +16,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ROOT } from "../scripts/sandbox.ts";
+import { ROOT } from "../packages/cli/src/sandbox.ts";
 
-const cli = join(ROOT, "scripts", "sandbox.ts");
+const cli = join(ROOT, "packages/cli/src/sandbox.ts");
 
 function fixture(fn: (root: string, env: NodeJS.ProcessEnv) => void) {
   const root = mkdtempSync(join(tmpdir(), "sandbox-json-"));
@@ -1064,10 +1064,12 @@ test("JSON scans preserve independent reports and export the selected Docker ima
 test("repository audit preserves a post-scan metadata command failure", () =>
   fixture((root, env) => {
     mkdirSync(join(root, "scripts"));
+    mkdirSync(join(root, "packages/cli/src"), { recursive: true });
     for (const file of [
       "scripts/security.ts",
       "scripts/browser-audit.ts",
-      "scripts/vulnerabilities.ts",
+      "packages/cli/src/vulnerabilities.ts",
+      "packages/cli/src/paths.ts",
       "scripts/process.ts",
       ".trivyignore.yaml",
     ])
@@ -1102,19 +1104,21 @@ test("repository audit preserves a post-scan metadata command failure", () =>
 test("profile scans continue after findings and preserve execution-error precedence", () =>
   fixture((root, env) => {
     mkdirSync(join(root, "scripts"));
-    mkdirSync(join(root, "image"));
+    mkdirSync(join(root, "packages/cli/src"), { recursive: true });
+    mkdirSync(join(root, "packages/cli/image"));
     for (const file of [
-      "image/packages.ts",
-      "scripts/profiles.ts",
-      "scripts/build-os.ts",
-      "scripts/vulnerabilities.ts",
+      "packages/cli/image/packages.ts",
+      "packages/cli/src/profiles.ts",
+      "packages/cli/src/build-os.ts",
+      "packages/cli/src/paths.ts",
+      "packages/cli/src/vulnerabilities.ts",
       "scripts/process.ts",
       ".trivyignore.yaml",
     ])
       copyFileSync(join(ROOT, file), join(root, file));
     const result = spawnSync(
       process.execPath,
-      [join(root, "scripts/profiles.ts"), "scan", "docker"],
+      [join(root, "packages/cli/src/profiles.ts"), "scan", "docker"],
       {
         env: { ...env, JSON_TEST_FINDING: "yes", JSON_TEST_MIXED: "yes" },
         encoding: "utf8",

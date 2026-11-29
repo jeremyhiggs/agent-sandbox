@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ROOT } from "./sandbox.ts";
+import { ROOT } from "./paths.ts";
 
 const engine = process.argv[2] ?? "container";
 assert.ok(["container", "docker"].includes(engine));
@@ -20,20 +20,23 @@ const context = join(root, "context"),
 const allowed = [
   "mise.toml",
   "pnpm-workspace.yaml",
-  "image/install.ts",
-  "image/artifacts.json",
-  "image/apko.lock.json",
-  "image/apko.yaml",
-  "image/tools/codex/package.json",
-  "image/tools/codex/pnpm-lock.yaml",
+  "packages/cli/image/install.ts",
+  "packages/cli/image/artifacts.json",
+  "packages/cli/image/apko.lock.json",
+  "packages/cli/image/apko.yaml",
+  "packages/cli/image/tools/codex/package.json",
+  "packages/cli/image/tools/codex/pnpm-lock.yaml",
   ".artifacts/os-probe.tar.gz",
 ];
 const excluded = [
   "host-secret",
   "scripts/private.ts",
-  "image/private.json",
-  "image/tools/codex/node_modules/private",
-  "image/tools/codex/other.json",
+  "packages/cli/src/sandbox.ts",
+  "packages/herdr/launch/main.js",
+  "packages/rex/palette.lua",
+  "packages/cli/image/private.json",
+  "packages/cli/image/tools/codex/node_modules/private",
+  "packages/cli/image/tools/codex/other.json",
   ".artifacts/handoff.json",
   ".artifacts/codex-lifecycle-example/handoff.json",
 ];

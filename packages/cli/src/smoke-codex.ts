@@ -59,7 +59,7 @@ function command(
 const cli = (args: string[]) =>
   command(
     process.execPath,
-    [join(ROOT, "scripts", "sandbox.ts"), ...args],
+    [join(import.meta.dirname, "sandbox.ts"), ...args],
     work,
     coreEnv,
   );

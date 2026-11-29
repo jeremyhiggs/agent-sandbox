@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -13,9 +13,13 @@ import {
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { ROOT } from "./build-os.ts";
-import { run } from "./process.ts";
-import { bundledRexBinary } from "./rex.ts";
+import { executable, run } from "../../scripts/process.ts";
+import {
+  requireSmokeHost,
+  requireSmokeImage,
+} from "../../scripts/smoke-preflight.ts";
+import { CLI_ENTRY } from "../cli/src/paths.ts";
+import { bundledRexBinary } from "./session.ts";
 
 type Terminal = { rex_session: string; terminal: string };
 type Container = {
@@ -32,11 +36,15 @@ async function waitFor(description: string, ready: () => boolean) {
   }
 }
 
-const { error: pathError } = spawnSync("rex", ["version"], { stdio: "ignore" });
-const rexBinary =
-  (pathError as NodeJS.ErrnoException | undefined)?.code === "ENOENT"
-    ? bundledRexBinary()
-    : "rex";
+requireSmokeHost();
+const rexBinary = (() => {
+  try {
+    return executable("rex");
+  } catch {
+    return bundledRexBinary();
+  }
+})();
+requireSmokeImage();
 // A short path leaves room for the macOS Unix socket path limit.
 const root = realpathSync(mkdtempSync("/tmp/agent-sandbox-rex-"));
 const socket = join(root, "rex.sock");
@@ -57,14 +65,7 @@ const cli = (command: string, ...args: string[]) =>
   JSON.parse(
     execFileSync(
       process.execPath,
-      [
-        join(ROOT, "scripts", "sandbox.ts"),
-        command,
-        "--json",
-        "--name",
-        name,
-        ...args,
-      ],
+      [CLI_ENTRY, command, "--json", "--name", name, ...args],
       options,
     ),
   ).data;
@@ -87,7 +88,7 @@ try {
   run("git", ["init", "-q", work]);
   writeFileSync(join(work, "fixture.txt"), "checkout-ok\n");
   writeFileSync(config, "-- Isolated Rex smoke test.\n");
-  server = spawn(
+  const child = spawn(
     rexBinary,
     [
       "server",
@@ -104,8 +105,13 @@ try {
     ],
     { env, stdio: "inherit" },
   );
-  await once(server, "spawn");
-  await waitFor("the isolated Rex socket", () => existsSync(socket));
+  server = child;
+  await once(child, "spawn");
+  await waitFor("the isolated Rex socket", () => {
+    if (child.exitCode !== null || child.signalCode !== null)
+      throw new Error("The isolated Rex server exited before it was ready.");
+    return existsSync(socket);
+  });
   assert.equal(JSON.parse(rex("whoami", "--json")).endpoint, endpoint);
 
   attemptedLaunch = true;

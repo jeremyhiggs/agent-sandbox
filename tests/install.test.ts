@@ -9,18 +9,21 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { ROOT } from "../scripts/sandbox.ts";
+import { ROOT } from "../packages/cli/src/sandbox.ts";
 
 test("installation copies a standalone runtime, upgrades its shim and protects unrelated files", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-install-")));
   const bin = join(root, "bin"),
     source = join(root, "source"),
-    installation = join(root, "installed runtime");
+    runtimeParent = join(root, "runtime parent"),
+    installation = join(runtimeParent, "installed runtime");
+  symlinkSync(root, runtimeParent, "dir");
   mkdirSync(bin);
   writeFileSync(
     join(bin, "mise"),
@@ -35,7 +38,7 @@ test("installation copies a standalone runtime, upgrades its shim and protects u
     execFileSync(
       process.execPath,
       [
-        join(from, "scripts", "install.ts"),
+        join(from, "packages/cli/src/install.ts"),
         "--bin-dir",
         destination,
         "--install-dir",
@@ -47,6 +50,10 @@ test("installation copies a standalone runtime, upgrades its shim and protects u
     install(ROOT, source);
     const shim = join(bin, "agent-sandbox");
     const sourceShim = readFileSync(shim, "utf8");
+    writeFileSync(
+      shim,
+      sourceShim.replace("packages/cli/src/sandbox.ts", "scripts/sandbox.ts"),
+    );
     writeFileSync(join(source, ".env"), "PRIVATE_FIXTURE=true\n");
     install(source, installation);
     assert.notEqual(readFileSync(shim, "utf8"), sourceShim);
@@ -64,18 +71,20 @@ test("installation copies a standalone runtime, upgrades its shim and protects u
       execFileSync(shim, ["--version"], { cwd: root, env, encoding: "utf8" }),
       `agent-sandbox ${JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version}\n`,
     );
-    assert.ok(lstatSync(join(installation, "scripts", "sandbox.ts")).isFile());
-    assert.ok(existsSync(join(installation, "image", "apko.lock.json")));
+    assert.ok(
+      lstatSync(join(installation, "packages/cli/src/sandbox.ts")).isFile(),
+    );
+    assert.ok(
+      existsSync(join(installation, "packages/cli/image/apko.lock.json")),
+    );
     for (const file of [
       "mise.lock",
       "pnpm-workspace.yaml",
-      "palettes/herdr/main.js",
-      "palettes/herdr/mod.json",
-      "palettes/herdr-start/main.js",
-      "palettes/herdr-start/mod.json",
-      "palettes/herdr-stop/main.js",
-      "palettes/herdr-stop/mod.json",
-      "palettes/rex.lua",
+      "packages/cli/package.json",
+      "packages/herdr/package.json",
+      "packages/rex/package.json",
+      "packages/herdr/host.ts",
+      "packages/rex/session.ts",
       ".trivyignore.yaml",
       ".mise/locks/npm-typescript/7.0.2/aube-lock.yaml",
       ".mise/locks/npm-typescript/7.0.2/package.json",
@@ -85,13 +94,25 @@ test("installation copies a standalone runtime, upgrades its shim and protects u
         readFileSync(join(ROOT, file), "utf8"),
       );
     assert.ok(!existsSync(join(installation, ".env")));
+    assert.equal(
+      readFileSync(join(installation, "palettes/rex.lua"), "utf8"),
+      readFileSync(join(ROOT, "packages/rex/palette.lua"), "utf8"),
+    );
+    for (const operation of ["launch", "start", "stop"]) {
+      const target = operation === "launch" ? "herdr" : `herdr-${operation}`;
+      for (const file of ["main.js", "mod.json"])
+        assert.equal(
+          readFileSync(join(installation, "palettes", target, file), "utf8"),
+          readFileSync(join(ROOT, "packages/herdr", operation, file), "utf8"),
+        );
+    }
     for (const operation of ["start", "stop"])
       assert.equal(
         readFileSync(
           join(installation, `palettes/herdr-${operation}/launcher.js`),
           "utf8",
         ),
-        readFileSync(join(ROOT, "palettes/herdr/main.js"), "utf8"),
+        readFileSync(join(ROOT, "packages/herdr/launch/main.js"), "utf8"),
       );
     assert.ok(!existsSync(join(installation, "node_modules")));
     assert.ok(!readFileSync(shim, "utf8").includes(ROOT));
@@ -119,7 +140,7 @@ test("installation copies a standalone runtime, upgrades its shim and protects u
     const result = spawnSync(
       process.execPath,
       [
-        join(ROOT, "scripts", "install.ts"),
+        join(ROOT, "packages/cli/src/install.ts"),
         "--bin-dir",
         join(root, "other-bin"),
         "--install-dir",
