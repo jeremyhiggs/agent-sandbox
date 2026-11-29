@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { PROFILES } from "../image/packages.ts";
+import { PROFILE_PACKAGES, PROFILES } from "../image/packages.ts";
 import { buildImage, prepareBuild, ROOT } from "./build-os.ts";
 import { failureExitCode } from "./process.ts";
 import { POLICY_EXIT_CODE, scanImage } from "./vulnerabilities.ts";
@@ -19,6 +19,7 @@ for (const profile of PROFILES) {
   }
   let runProfile: () => unknown;
   if (command === "audit" || command === "locks") {
+    if (!Object.hasOwn(PROFILE_PACKAGES, profile)) continue;
     const args = [
       "--dir",
       join(ROOT, "image", "tools", profile),

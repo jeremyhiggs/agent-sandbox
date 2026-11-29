@@ -59,9 +59,10 @@ flags:
 agent-sandbox run --name scratch --agent codex
 ```
 
-Use `--agent claude` or `--agent opencode` for the other agent images, or omit
-`--agent` for Bash. Claude and OpenCode require login inside the sandbox.
-All four images include mise, Node, pnpm, Git, Git LFS, GitHub CLI, hc,
+Use `--agent claude`, `--agent opencode`, or `--agent agy` for the other agent
+images, or omit `--agent` for Bash. Sign in inside the sandbox or copy an
+existing Antigravity login with `--copy-agy-auth`.
+Every image includes mise, Node, pnpm, Git, Git LFS, GitHub CLI, hc,
 agent-browser, Chrome, Podman and Podman Compose. New sandboxes can
 [run rootless containers inside the guest](docs/usage.md#nested-containers).
 Install project-specific dependencies inside the guest. See

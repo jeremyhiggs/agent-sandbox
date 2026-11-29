@@ -920,7 +920,7 @@ test("prompts require an explicit agent and remain literal", () => {
     () => parseInvocation(["run", "--name", "test", "--prompt", "Fix tests"]),
     /requires --agent/,
   );
-  for (const agent of ["codex", "opencode", "claude"]) {
+  for (const agent of ["codex", "opencode", "claude", "agy"]) {
     const prompt = "--literal; $(not-a-shell-command)";
     const parsed = parseInvocation([
       "run",
@@ -936,11 +936,30 @@ test("prompts require an explicit agent and remain literal", () => {
       assert.ok(parsed.argv.includes(`sqlite_home="${CODEX_SQLITE_HOME}"`));
       assert.ok(parsed.argv.includes("check_for_update_on_startup=false"));
     }
-    assert.ok(
-      parsed.argv.includes(prompt) ||
-        parsed.argv.includes("--prompt=" + prompt),
-    );
+    if (agent === "agy")
+      assert.deepEqual(parsed.argv, [
+        "agy",
+        "--dangerously-skip-permissions",
+        `--prompt-interactive=${prompt}`,
+      ]);
+    else
+      assert.ok(
+        parsed.argv.includes(prompt) ||
+          parsed.argv.includes("--prompt=" + prompt),
+      );
   }
+});
+
+test("Antigravity login copying requires a new Antigravity sandbox", () => {
+  for (const args of [
+    ["run", "--agent", "codex"],
+    ["shell", "--agent", "agy"],
+    ["start", "--agent", "agy"],
+  ])
+    assert.throws(
+      () => parseInvocation([...args, "--name", "sample", "--copy-agy-auth"]),
+      /requires run --agent agy/,
+    );
 });
 
 test("--exec preserves command arguments and separates launcher flags", () => {
@@ -998,6 +1017,7 @@ test("CLI selections launch the requested executable without implicit host-state
     ["codex", "codex", "codex"],
     ["claude", "claude", "claude"],
     ["opencode", "opencode", "opencode"],
+    ["agy", "agy", "agy"],
   ] as const)
     fixture((root) => {
       const runtime = fakeRuntime(root);
@@ -1007,6 +1027,7 @@ test("CLI selections launch the requested executable without implicit host-state
         codex,
         skills,
         join(root, ".claude"),
+        join(root, ".gemini", "antigravity-cli"),
         join(root, ".config", "opencode"),
         join(root, ".local", "share", "opencode"),
       ])
@@ -1046,6 +1067,11 @@ test("CLI selections launch the requested executable without implicit host-state
         executable,
         `${selection ?? "default"} must launch ${executable}`,
       );
+      if (selection === "agy")
+        assert.deepEqual(workload.slice(workload.indexOf("--") + 1), [
+          "agy",
+          "--dangerously-skip-permissions",
+        ]);
     });
 });
 

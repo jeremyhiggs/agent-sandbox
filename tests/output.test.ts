@@ -45,7 +45,7 @@ else if (args[0] === 'image' && args[1] === 'save') {
 }
 else if (args[0] === 'image' && args[1] === 'inspect') {
   if (process.env.JSON_TEST_INSPECT_EXIT) process.exit(Number(process.env.JSON_TEST_INSPECT_EXIT));
-  const images = {'fixture/requested:dev':'sha256:requested','agent-sandbox:base':'sha256:base','agent-sandbox:codex':'sha256:codex','agent-sandbox:opencode':'sha256:opencode','agent-sandbox:claude':'sha256:claude'};
+  const images = {'fixture/requested:dev':'sha256:requested','agent-sandbox:base':'sha256:base','agent-sandbox:codex':'sha256:codex','agent-sandbox:opencode':'sha256:opencode','agent-sandbox:claude':'sha256:claude','agent-sandbox:agy':'sha256:agy'};
   const digest = images[args.at(-1)];
   if (!digest) { console.error('Unexpected image reference: ' + args.at(-1)); process.exit(8); }
   console.log(digest + ' linux/arm64');
@@ -54,7 +54,14 @@ else if (args[0] === 'ls') console.log(process.env.JSON_TEST_LIST ?? JSON.string
 else if (args[0] === 'exec') {
   if (args[1] === '--user') process.exit(0);
   const at = args.indexOf(name), command = args.slice(at + 1);
-  if (command[0] === 'hc') {
+  if (args[1] === '-i' && command[3] === 'copy-agy-auth') {
+    const credential = fs.readFileSync(0);
+    if (process.env.JSON_TEST_AGY_COPY_FAIL) {
+      process.stderr.write(credential);
+      process.exit(7);
+    }
+    fs.writeFileSync(process.env.JSON_TEST_AGY_GUEST, credential);
+  } else if (command[0] === 'hc') {
     if (command[1] === 'run') console.log(JSON.stringify({address:'t7'}));
     else if (command[1] === 'ls') console.log(JSON.stringify({terminals:[{address:'t7',name:'fixture'}],extra:'preserved'}));
   } else if (command[0] !== 'mkdir') {
@@ -106,6 +113,155 @@ function invoke(args: string[], env: NodeJS.ProcessEnv, input?: string) {
     encoding: "utf8",
   });
 }
+
+test("Antigravity login is copied only when requested and never passed as a mount or argument", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const directory = join(home, ".gemini", "antigravity-cli");
+    const guest = join(home, "guest-token");
+    mkdirSync(directory, { recursive: true });
+    const credential = JSON.stringify({
+      auth_method: "consumer",
+      token: { access_token: "fake-agy-credential" },
+    });
+    writeFileSync(join(directory, "antigravity-oauth-token"), credential, {
+      mode: 0o600,
+    });
+    const args = [
+      "run",
+      "--agent",
+      "agy",
+      "--name",
+      "json-test",
+      "--home",
+      home,
+      "--detach",
+      "--json",
+    ];
+    env.JSON_TEST_AGY_GUEST = guest;
+    assert.equal(invoke(args, env).status, 0);
+    assert.throws(() => readFileSync(guest), { code: "ENOENT" });
+    const result = invoke([...args, "--copy-agy-auth"], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(guest, "utf8"), credential);
+    const log = readFileSync(env.JSON_TEST_LOG!, "utf8");
+    assert.doesNotMatch(
+      log + result.stdout + result.stderr,
+      /fake-agy-credential/,
+    );
+    const calls = log
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[]);
+    const runs = calls.filter(([command]) => command === "run");
+    assert.ok(!runs[0].includes("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true"));
+    assert.ok(runs[1].includes("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true"));
+    assert.ok(!runs[1].includes("--volume"));
+    const copy = calls.findIndex((args) => args.includes("copy-agy-auth"));
+    assert.ok(copy > calls.indexOf(runs[1]));
+    assert.equal(
+      calls[copy].at(-1),
+      join(directory, "antigravity-oauth-token"),
+    );
+    assert.ok(
+      calls
+        .slice(copy + 1)
+        .some((args) => args[0] === "exec" && args.includes("agy")),
+    );
+  }));
+
+test("a failed Antigravity login copy cleans up the new sandbox without exposing the login", () =>
+  fixture((root, env) => {
+    const directory = join(root, ".gemini", "antigravity-cli");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, "antigravity-oauth-token"),
+      JSON.stringify({
+        auth_method: "consumer",
+        token: { access_token: "fake-copy-failure" },
+      }),
+    );
+    env.JSON_TEST_AGY_COPY_FAIL = "1";
+    const result = invoke(
+      [
+        "run",
+        "--agent",
+        "agy",
+        "--copy-agy-auth",
+        "--name",
+        "json-test",
+        "--home",
+        root,
+        "--detach",
+        "--json",
+      ],
+      env,
+    );
+    assert.equal(result.status, 1);
+    assert.match(
+      JSON.parse(result.stdout).error.message,
+      /Could not copy the Antigravity login/,
+    );
+    assert.doesNotMatch(result.stdout + result.stderr, /fake-copy-failure/);
+    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[]);
+    assert.deepEqual(calls.at(-1), ["delete", "--force", "json-test"]);
+    assert.ok(
+      !calls.some((args) => args[0] === "exec" && args.includes("agy")),
+    );
+  }));
+
+test("Antigravity login copying rejects symlinked tokens and mounts that overlap guest or host login state", () =>
+  fixture((root, env) => {
+    const directory = join(root, ".gemini", "antigravity-cli");
+    const path = join(directory, "antigravity-oauth-token");
+    mkdirSync(directory, { recursive: true });
+    const token = join(root, "standalone-token");
+    writeFileSync(
+      token,
+      JSON.stringify({
+        auth_method: "consumer",
+        token: { access_token: "fake-agy-credential" },
+      }),
+    );
+    const args = [
+      "run",
+      "--agent",
+      "agy",
+      "--copy-agy-auth",
+      "--name",
+      "json-test",
+      "--home",
+      root,
+      "--detach",
+      "--json",
+    ];
+    symlinkSync(token, path);
+    const alias = invoke(args, env);
+    assert.equal(alias.status, 1);
+    assert.match(
+      JSON.parse(alias.stdout).error.message,
+      /regular local token file/,
+    );
+    rmSync(path);
+    copyFileSync(token, path);
+    const share = join(root, "share");
+    mkdirSync(share);
+    for (const volume of [
+      `${directory}:/shared:ro`,
+      `${share}:${realpathSync(directory)}:rw`,
+    ]) {
+      const result = invoke([...args, "--volume", volume], env);
+      assert.equal(result.status, 1);
+      assert.match(
+        JSON.parse(result.stdout).error.message,
+        /Mounts cannot overlap Antigravity state/,
+      );
+    }
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
 
 test("run and start boot a stopped Apple Container service and reuse a running one", () => {
   for (const command of ["run", "start"]) {
@@ -206,7 +362,7 @@ test("palette context resolves an explicit checkout without starting a runtime",
     assert.match(context.name, /^palette-project-[0-9a-f]{8}$/);
     assert.deepEqual(
       context.programs.map((entry: { id: string }) => entry.id),
-      ["shell", "codex", "opencode", "claude"],
+      ["shell", "codex", "opencode", "claude", "agy"],
     );
     assert.equal(data().checkout, null);
     assert.equal(data([`--mount-git=${join(root, "missing")}`]).checkout, null);
@@ -967,7 +1123,7 @@ test("profile scans continue after findings and preserve execution-error precede
     assert.equal(result.status, 7, result.stderr);
     assert.match(
       result.stderr,
-      /base \(exit 42\).*codex \(exit 7\).*opencode \(exit 42\).*claude \(exit 42\)/,
+      /base \(exit 42\).*codex \(exit 7\).*opencode \(exit 42\).*claude \(exit 42\).*agy \(exit 42\)/,
     );
     const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
       .trim()
@@ -975,15 +1131,21 @@ test("profile scans continue after findings and preserve execution-error precede
       .map((line) => JSON.parse(line) as string[]);
     assert.equal(
       calls.filter((args) => args[0] === "trivy" && args[1] === "image").length,
-      4,
+      5,
     );
     assert.deepEqual(
       calls
         .filter((args) => args[0] === "archive")
         .map((args) => (args[1] as unknown as { image: string }).image),
-      ["sha256:base", "sha256:codex", "sha256:opencode", "sha256:claude"],
+      [
+        "sha256:base",
+        "sha256:codex",
+        "sha256:opencode",
+        "sha256:claude",
+        "sha256:agy",
+      ],
     );
-    for (const profile of ["base", "codex", "opencode", "claude"])
+    for (const profile of ["base", "codex", "opencode", "claude", "agy"])
       assert.ok(
         readFileSync(
           join(

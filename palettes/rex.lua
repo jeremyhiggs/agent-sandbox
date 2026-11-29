@@ -1,8 +1,19 @@
 local terminal = "com.superlogical.terminal"
 
 local function focused_directory(ctx, server)
-  if not ctx.session_id or not ctx.block_id then return nil end
-  local target = { session_id = ctx.session_id, block_id = ctx.block_id }
+  if not ctx.session_id then return nil end
+  local block_id = ctx.block_id
+  if not block_id then
+    local session = rex.session.view{ session_id = ctx.session_id }
+    for _, window in ipairs(session and session.windows or {}) do
+      if window.window_id == session.active_window_id then
+        block_id = window.focused_block_id
+        break
+      end
+    end
+  end
+  if not block_id then return nil end
+  local target = { session_id = ctx.session_id, block_id = block_id }
   local description = rex.call("session.describe_block", target)
   local block = description and description.block
   if not block or block.host_id ~= server.host_id or block.creator_name ~= terminal then
@@ -30,9 +41,9 @@ local function request(argv, env, timeout)
   error(result.stderr ~= "" and result.stderr or "Agent Sandbox returned an invalid response.", 0)
 end
 
-local function choose_sharing(title, description, private_title)
+local function choose_sharing(title, description)
   return answer(rex.ui.pick{ title = title, items = {
-    { id = "private", title = private_title or "Keep private" },
+    { id = "private", title = "Keep private" },
     { id = "share", title = description },
   } })
 end
@@ -91,26 +102,36 @@ return function(launcher)
   end
 
   local function choose_checkout(context, env)
-    local listing = request({ launcher, "palette-checkouts", "--json" }, env, 30)
+    local listing
+    local current = type(context.checkout) == "string" and context.checkout or nil
     while true do
-      local items = {
-        { id = "root", title = "Change search folder…", subtitle = listing.root },
-        { id = "path", title = "Enter a Git checkout path…" },
-      }
-      if type(context.checkout) == "string" then
-        table.insert(items, 1, { id = "current", title = "Use current Git checkout", subtitle = context.checkout })
+      local items = {}
+      if current then
+        items[#items + 1] = { id = "current", title = "Use current checkout", subtitle = current }
       end
-      for _, checkout in ipairs(listing.checkouts) do
-        if checkout.path ~= context.checkout then
-          items[#items + 1] = { id = checkout.path, title = checkout.title }
+      items[#items + 1] = { id = "path", title = "Enter checkout path…" }
+      if listing then
+        items[#items + 1] = { id = "root", title = "Change search folder…", subtitle = listing.root }
+        for _, checkout in ipairs(listing.checkouts) do
+          if checkout.path ~= current then
+            items[#items + 1] = { id = checkout.path, title = checkout.title }
+          end
         end
+      else
+        items[#items + 1] = { id = "load", title = "Load projects…" }
       end
+      items[#items + 1] = { id = "private", title = "Launch without a checkout" }
       local choice = answer(rex.ui.pick{
-        title = "Which Git checkout should be shared?", placeholder = "Filter checkouts", items = items,
+        title = listing and "Choose project" or "Share a Git checkout with the sandbox?",
+        placeholder = listing and "Filter projects" or nil,
+        items = items,
       })
       if not choice then return nil end
       if choice == "current" then return context end
-      if choice == "root" then
+      if choice == "private" then return current and launch_context(nil, env) or context end
+      if choice == "load" then
+        listing = request({ launcher, "palette-checkouts", "--json" }, env, 30)
+      elseif choice == "root" then
         local root = enter_path("Search folder on the Rex host", "Find checkouts")
         if root then
           listing = request({ launcher, "palette-checkouts", "--json", "--project-root=" .. root }, env, 30)
@@ -132,15 +153,9 @@ return function(launcher)
   end
 
   register("launch", "Launch", "Launch a local sandbox in a new Rex session.", function(ctx, server, env)
-    local access = choose_sharing("Share a Git checkout with the sandbox?", "Share a checkout read/write", "Launch without a checkout")
-    if access == nil then return end
-    local context = launch_context(access == "share" and focused_directory(ctx, server) or nil, env)
-    local checkout
-    if access == "share" then
-      context = choose_checkout(context, env)
-      if not context then return end
-      checkout = context.checkout
-    end
+    local context = choose_checkout(launch_context(focused_directory(ctx, server), env), env)
+    if not context then return end
+    local checkout = type(context.checkout) == "string" and context.checkout or nil
     local program = answer(rex.ui.pick{ title = "Launch Agent Sandbox: Program", items = context.programs })
     if program == nil then return end
     local name = answer(rex.ui.input{ title = "Sandbox name", placeholder = context.name, confirm = "Continue" })
@@ -150,10 +165,14 @@ return function(launcher)
     local argv = { launcher, "run", "--rex", "--json", "--name=" .. name }
     if program ~= "shell" then argv[#argv + 1] = "--agent=" .. program end
     if checkout then argv[#argv + 1] = "--mount-git=" .. checkout end
-    if program == "codex" then
-      local choice = choose_sharing("Codex login", "Share host Codex login read-only")
+    if program == "codex" or program == "agy" then
+      local agy = program == "agy"
+      local choice = choose_sharing(
+        agy and "Antigravity login" or "Codex login",
+        agy and "Copy host Antigravity login into the sandbox" or "Share host Codex login read-only"
+      )
       if choice == nil then return end
-      if choice == "share" then argv[#argv + 1] = "--mount-codex-auth" end
+      if choice == "share" then argv[#argv + 1] = agy and "--copy-agy-auth" or "--mount-codex-auth" end
     end
     if program ~= "shell" then
       local prompt = answer(rex.ui.input{ title = "Initial prompt (optional)", confirm = "Continue" })

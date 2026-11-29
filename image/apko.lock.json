@@ -851,22 +851,22 @@
       },
       {
         "architecture": "aarch64",
-        "checksum": "Q15KIC6K0BGwqb5YE142sp7N0TmzY=",
+        "checksum": "Q1Tu92GsvCkbrBgVlhQtX2aw3TDkI=",
         "control": {
-          "checksum": "sha1-5KIC6K0BGwqb5YE142sp7N0TmzY=",
-          "range": "bytes=0-16744"
+          "checksum": "sha1-Tu92GsvCkbrBgVlhQtX2aw3TDkI=",
+          "range": "bytes=0-16763"
         },
         "data": {
-          "checksum": "sha256-aFRsLBiZ8TT47iJB3Ys0w2Nya8CSfl9sQPixO4wCoQQ=",
-          "range": "bytes=16745-115642"
+          "checksum": "sha256-Z6eyKD/4x8JXvkheucfrqJlrQ5vfx01+RBKqVTYfKms=",
+          "range": "bytes=16764-120959"
         },
         "name": "libexpat1",
         "signature": {
           "checksum": "",
           "range": ""
         },
-        "url": "https://packages.wolfi.dev/os/aarch64/libexpat1-2.10.0-r1.apk",
-        "version": "2.10.0-r1"
+        "url": "https://packages.wolfi.dev/os/aarch64/libexpat1-2.11.0-r0.apk",
+        "version": "2.11.0-r0"
       },
       {
         "architecture": "aarch64",
@@ -4195,22 +4195,22 @@
       },
       {
         "architecture": "x86_64",
-        "checksum": "Q1/qFHF88NrKvQQcegKi7sppEYI5M=",
+        "checksum": "Q1YR60Aw/s1ECvDNZYjbEjGjqKKzY=",
         "control": {
-          "checksum": "sha1-/qFHF88NrKvQQcegKi7sppEYI5M=",
-          "range": "bytes=0-16707"
+          "checksum": "sha1-YR60Aw/s1ECvDNZYjbEjGjqKKzY=",
+          "range": "bytes=0-16719"
         },
         "data": {
-          "checksum": "sha256-VZvcEBkEZMUuV/kLCuLEJ2Caq992hwi6AQsksjrBPdQ=",
-          "range": "bytes=16708-121939"
+          "checksum": "sha256-+3jE8ovgc/WDtsDO54al1nsWarWFxF18cSzV2AVKZLM=",
+          "range": "bytes=16720-128949"
         },
         "name": "libexpat1",
         "signature": {
           "checksum": "",
           "range": ""
         },
-        "url": "https://packages.wolfi.dev/os/x86_64/libexpat1-2.10.0-r1.apk",
-        "version": "2.10.0-r1"
+        "url": "https://packages.wolfi.dev/os/x86_64/libexpat1-2.11.0-r0.apk",
+        "version": "2.11.0-r0"
       },
       {
         "architecture": "x86_64",

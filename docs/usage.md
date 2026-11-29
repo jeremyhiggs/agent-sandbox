@@ -41,18 +41,20 @@ The CLI version and the image's tool versions are independent.
 
 Run `mise run install` before enabling the palette entries. Search for
 **Launch Agent Sandbox…** in either app. Choose whether to share a Git checkout
-before launching. You can use the focused local checkout or filter the list of
-Git checkouts under the host's home directory. **Change search folder…** looks
-under a different folder for this launch. To share a checkout directly, enter
-its host path in Rex or use **Browse for checkout…** in Herdr. The list works
-without a focused pane, including in Rex on mobile.
+before launching. **Use current checkout** appears when the active local pane
+or space resolves to a Git checkout. To share a different checkout directly,
+select **Enter checkout path…** in Rex or **Choose checkout folder…** in Herdr.
+Select **Load projects…** to search the host's home directory, then filter the
+results or use **Change search folder…** to search elsewhere. Manual selection
+and project discovery also work without a focused pane, including in Rex on mobile.
 
 Discovery includes linked Git worktrees and independent nested checkouts. It
 skips unreadable or broken repositories, Git submodules, hidden folders, and
 common build and dependency folders. It skips `Library` when searching the
-default home folder. Checkout sharing is read/write. Codex
-can also use your host login read-only. Choose a program and sandbox name, then
-confirm to open the workload in its own Rex session or Herdr space.
+default home folder. Checkout sharing is read/write. You can also share a host
+Codex login read-only or copy the Antigravity login into the guest. Choose a
+program and sandbox name, then confirm to open the workload in its own Rex
+session or Herdr space.
 
 ![Herdr launch dialog with program, sandbox name, and checkout sharing options](images/herdr-sandbox-launch.png)
 
@@ -330,15 +332,23 @@ deletion or stopping an `--rm` guest, export local work and save a
 | `agent-sandbox:codex`    | Codex                                    |
 | `agent-sandbox:opencode` | OpenCode                                 |
 | `agent-sandbox:claude`   | Claude Code                              |
+| `agent-sandbox:agy`      | Google Antigravity CLI                   |
 
 Every image includes mise, Node, pnpm, Git, Git LFS, gh, hc, agent-browser,
 Chrome, Podman and `podman-compose`. No host browser or browser profile is
 mounted. Agent CLIs are separated by profile. Install another CLI in the guest
 before selecting it there.
 
-`mise run build` builds all four profiles and reuses the common layers. Build a
+`mise run build` builds all profiles and reuses the common layers. Build a
 single profile with `agent-sandbox build --profile codex`. The launcher controls
 the sandbox lifetime and initial workload, even with a custom `--image`.
+
+Run `agent-sandbox build --profile agy` to build the Antigravity image. Use
+`agent-sandbox run --name antigravity --agent agy` or select **Antigravity** in
+the launch palette. Sign in inside the sandbox or use `--copy-agy-auth` to copy
+your existing Antigravity login. See [Antigravity login](sharing.md#antigravity-login).
+The launcher passes `--dangerously-skip-permissions` to enable YOLO mode. The
+image pins `agy` and disables automatic updates.
 
 The amd64 OpenCode image requires AVX2 and uses its standard x64 binary. Arm64
 Apple silicon images are unaffected. See [OpenCode's installer](https://opencode.ai/v2/install)

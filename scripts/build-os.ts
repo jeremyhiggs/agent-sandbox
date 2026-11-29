@@ -30,7 +30,7 @@ export function buildImage(
   const engine = options.engine ?? "container";
   const variant = options.profile ?? "base";
   if (!(PROFILES as readonly string[]).includes(variant))
-    throw new Error("Use --profile base|codex|opencode|claude");
+    throw new Error(`Use --profile ${PROFILES.join("|")}`);
   const args = [
     "build",
     "--build-arg",
@@ -50,6 +50,7 @@ export function buildImage(
     "CODEX_VERSION",
     "OPENCODE_VERSION",
     "CLAUDE_VERSION",
+    "AGY_VERSION",
     "AGENT_BROWSER_VERSION",
     "HC_VERSION",
   ]) {

@@ -53,7 +53,7 @@ export default class SandboxLauncher extends View {
     this.checkoutPicker = null;
     this.program = "shell";
     this.shareCheckout = null;
-    this.shareAuth = false;
+    this.shareAuth = null;
 
     const source = focused();
     const space = spaces().find((item) => item.active);
@@ -65,6 +65,7 @@ export default class SandboxLauncher extends View {
     cx.spawn(async (cx) => {
       try {
         this.context = await request(args, 10_000);
+        this.currentCheckout = this.context.checkout;
         this.name.set_value(this.context.name);
       } catch (error) {
         this.error = error.message;
@@ -156,8 +157,10 @@ export default class SandboxLauncher extends View {
     const name = this.name.value().trim() || this.context.name;
     const args = ["run", "--herdr", "--detach", `--name=${name}`];
     if (this.shareCheckout) args.push(`--mount-git=${this.shareCheckout}`);
-    if (this.program === "codex" && this.shareAuth)
-      args.push("--mount-codex-auth");
+    if (this.shareAuth === this.program)
+      args.push(
+        this.program === "agy" ? "--copy-agy-auth" : "--mount-codex-auth",
+      );
     if (this.program !== "shell") {
       args.push(`--agent=${this.program}`);
       const prompt = this.prompt.value();
@@ -454,7 +457,7 @@ export default class SandboxLauncher extends View {
         this.error = "";
         cx.notify();
       };
-      const current = this.context.checkout;
+      const current = this.currentCheckout;
       const choices = h_flex()
         .gap(6)
         .child(
@@ -471,31 +474,41 @@ export default class SandboxLauncher extends View {
         choices.child(
           button(
             "checkout-current",
-            "Share this checkout",
+            "Use current checkout",
             this.shareCheckout === current,
           )
             .selected(this.shareCheckout === current)
             .disabled(this.busy)
-            .on_click((_event, cx) => choose(current, cx)),
+            .on_click((_event, cx) => this.chooseCheckout(cx, current)),
         );
-      choices.child(
-        button(
-          "checkout-folder",
-          current ? "Choose another…" : "Choose checkout…",
-        )
-          .disabled(this.busy)
-          .on_click((_event, cx) => this.loadCheckouts(cx)),
-      );
       content.child(label("Share a Git checkout read/write?")).child(choices);
-      if (current) content.child(label(current));
-      if (this.program === "codex") {
+      if (this.shareCheckout && this.shareCheckout !== current)
+        content.child(label(`Selected checkout: ${this.shareCheckout}`));
+      else if (current) content.child(label(current));
+      content.child(
+        h_flex()
+          .gap(6)
+          .child(
+            button("checkout-folder", "Choose checkout folder…")
+              .disabled(this.busy)
+              .on_click((_event, cx) => this.chooseCheckout(cx)),
+          )
+          .child(
+            button("checkout-projects", "Load projects…")
+              .disabled(this.busy)
+              .on_click((_event, cx) => this.loadCheckouts(cx)),
+          ),
+      );
+      if (this.program === "codex" || this.program === "agy") {
         content.child(
           checkbox(
-            "codex-auth",
-            "Share host Codex login read-only",
-            this.shareAuth,
+            `${this.program}-auth`,
+            this.program === "agy"
+              ? "Copy host Antigravity login into the sandbox"
+              : "Share host Codex login read-only",
+            this.shareAuth === this.program,
             (value) => {
-              this.shareAuth = value;
+              this.shareAuth = value ? this.program : null;
             },
           ),
         );

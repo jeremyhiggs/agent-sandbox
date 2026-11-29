@@ -48,7 +48,7 @@ native runner.
 Apko writes an OCI layout in a private temporary directory and retains SPDX SBOMs
 under `.artifacts/apko/sbom/`. The build script atomically publishes its single
 OS layer as a digest-named gzip archive. Concurrent builds use separate work
-directories; a four-profile batch reuses one prepared archive.
+directories; a batch build reuses one prepared archive across profiles.
 
 The Dockerfile starts from `scratch`, adds that archive, copies the mise binary
 from its pinned OCI image, then installs pnpm, Chrome and the selected agent.
@@ -104,7 +104,10 @@ mise run lock:check
 ```
 
 `lock:tools` refreshes pnpm and hc archive metadata and the four pnpm graphs,
-checking hc archives against the vendor manifest. Update the pasta and Compose
+checking hc archives against the vendor manifest. To update `agy`, verify both
+versioned Linux archives against Google's platform manifest SHA-512 hashes,
+then store their URLs and SHA-256 hashes in `image/artifacts.json` and update
+`IMAGE_AGY_VERSION` in `mise.toml`. Update the pasta and Compose
 wheel pins in `image/artifacts.json` when refreshing those dependencies. For
 Chrome, update its version and both architecture hashes in `mise.toml`, then
 run `mise run audit:browser` and the image browser checks.

@@ -1,6 +1,6 @@
 # Base image
 
-Agent sandbox uses Wolfi Linux for all four images. Use mise for language tools
+Agent sandbox uses Wolfi Linux for every image. Use mise for language tools
 and APK for system libraries, compilers and headers. This guide covers dependency
 setup and compatibility limits; see [reproducibility](reproducibility.md) for
 image locks and [verification](verification.md) for checks.

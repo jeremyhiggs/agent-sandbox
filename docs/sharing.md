@@ -83,6 +83,24 @@ Version checks and fake-state tests do not establish provider or subscription
 access. Generic directory sharing is not a supported login-transfer workflow.
 Guest-local logins persist across stop/start and are lost on deletion.
 
+## Antigravity login
+
+To reuse your host Antigravity login, choose **Copy host Antigravity login into
+the sandbox** in either palette or pass `--copy-agy-auth` when creating an
+`agy` sandbox.
+
+```sh
+agent-sandbox run --name antigravity --agent agy --copy-agy-auth
+```
+
+The launcher copies a file-backed Antigravity OAuth login from the selected host
+home. With the normal host home and no token file, it reads the Antigravity
+login item from macOS Keychain. macOS may prompt for access. The guest stores
+the login in a private file that Antigravity can update. Guest login changes
+stay in the guest. Stopping a persistent sandbox keeps its copy, and deleting
+the sandbox removes it. Leave the copy option off to sign in inside the guest
+instead.
+
 ## Codex read-only authentication
 
 `--mount-codex-auth` reuses an existing file-backed host login without another

@@ -153,7 +153,7 @@ for (const [tool, entries] of [
     assert.ok(entry.url.startsWith("https://") && entry.url.includes(version));
   }
 }
-for (const tool of ["pnpm", "hc"]) {
+for (const tool of ["pnpm", "hc", "agy"]) {
   assert.equal(
     artifacts[tool].version,
     process.env[`IMAGE_${tool.toUpperCase()}_VERSION`],
@@ -164,6 +164,8 @@ for (const tool of ["pnpm", "hc"]) {
     : [artifacts[tool].arm64, artifacts[tool].amd64]) {
     assert.match(entry.sha256, /^[a-f0-9]{64}$/);
     assert.ok(entry.url.startsWith("https://"));
+    if (tool === "agy")
+      assert.ok(entry.url.includes(`/${artifacts.agy.version}-`));
   }
 }
 for (const [profile, { dependency, variable }] of Object.entries(

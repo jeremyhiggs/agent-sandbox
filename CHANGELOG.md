@@ -12,6 +12,11 @@
   confirmation with the sandbox name. See the [command palette guide](docs/usage.md#command-palettes).
 - The launcher starts the Apple Container service on demand when creating or
   starting a sandbox.
+- Use `--agent agy` or choose **Antigravity** in the palette to launch the
+  checksum-pinned Google Antigravity CLI image. Optionally copy your host login
+  into the guest with `--copy-agy-auth`.
+- Updated the shared Wolfi `libexpat1` package to fix CVE-2026-124317 and
+  CVE-2026-128241 on arm64 and amd64.
 
 ## 0.2.0
 

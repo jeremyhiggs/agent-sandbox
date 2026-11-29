@@ -49,3 +49,8 @@ ARG CLAUDE_VERSION
 COPY image/tools/claude/package.json image/tools/claude/pnpm-lock.yaml pnpm-workspace.yaml /opt/tools/claude/
 RUN node /opt/agent-sandbox/agent.ts claude "${CLAUDE_VERSION}"
 ENV IMAGE_AGENT="claude"
+
+FROM base AS agy
+ARG AGY_VERSION
+ENV IMAGE_AGENT="agy" AGY_CLI_DISABLE_AUTO_UPDATE="1"
+RUN node /opt/agent-sandbox/install.ts agy

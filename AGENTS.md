@@ -47,7 +47,7 @@ mise run scan:ci
 Use Docker for these CI-equivalent image checks when it is available, including
 on macOS. If only Apple container is available, use `smoke:context`, `build`,
 `check:image`, and `scan` instead. Check runtime availability before declaring a
-check unavailable. Build before checking or scanning; verify all four profiles.
+check unavailable. Build before checking or scanning and verify every profile.
 Runtime checks must include an actual Chrome page load and agent separation.
 
 - For launcher, mounts, persistence, terminal, or hc integration changes, also
@@ -55,8 +55,9 @@ Runtime checks must include an actual Chrome page load and agent separation.
   and run the smoke harness against that installed CLI. Preserve the user's
   normal hc session and unrelated containers.
 - Run `smoke:herdr` when Herdr integration changes and the app is available.
-  `smoke:codex` is an opt-in live test that uses real authentication and model
-  requests; do not treat it as a routine pre-push requirement.
+  Run `smoke:rex` when Rex integration changes. Both are required on an Apple
+  silicon Mac before publishing a version bump. `smoke:codex` is an opt-in
+  live test that uses real authentication and model requests.
 - For CI bootstrap or tool-lock changes, verify a fresh locked installation in
   a disposable Linux environment using the CI mise version and bootstrap script.
 - For documentation-only changes that do not affect runtime/build behavior,

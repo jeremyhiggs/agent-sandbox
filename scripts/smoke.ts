@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { AGENTS } from "../image/packages.ts";
 import { quote, ROOT, run } from "./sandbox.ts";
 
 const { values } = parseArgs({ options: { cli: { type: "string" } } });
@@ -72,6 +73,7 @@ try {
   const sentinel = join(home, "private-host-file");
   writeFileSync(sentinel, "not mounted");
   mkdirSync(join(home, ".claude"));
+  mkdirSync(join(home, ".gemini", "antigravity-cli"), { recursive: true });
   mkdirSync(join(home, ".config", "opencode"), { recursive: true });
   mkdirSync(join(home, ".local", "share", "opencode"), { recursive: true });
   writeFileSync(join(home, ".claude.json"), '{"smoke":true}\n');
@@ -251,13 +253,15 @@ try {
   assert.equal(failed.status, 42, failed.stderr);
   assert.match(invoke(["status"]), new RegExp(`${failedName}\\trunning`));
   destroy(failedName);
-  for (const agent of ["codex", "opencode", "claude"]) {
+  for (const agent of AGENTS) {
     const guestHome =
       agent === "codex"
         ? join(home, ".codex")
         : agent === "claude"
           ? join(home, ".claude")
-          : join(home, ".local", "share", "opencode");
+          : agent === "agy"
+            ? join(home, ".gemini", "antigravity-cli")
+            : join(home, ".local", "share", "opencode");
     const stateProbe = `const fs=require('node:fs'); fs.mkdirSync(${JSON.stringify(guestHome)},{recursive:true}); fs.writeFileSync(${JSON.stringify(join(guestHome, "agent-state"))}, '${agent}'); console.log(process.env.HOME)`;
     launch(agent, [
       "--agent",
@@ -351,6 +355,7 @@ try {
     join(home, ".codex"),
     join(home, ".claude"),
     join(home, ".claude.json"),
+    join(home, ".gemini"),
     join(home, ".config", "opencode"),
     join(home, ".local", "share", "opencode"),
     join(home, ".agents", "skills"),

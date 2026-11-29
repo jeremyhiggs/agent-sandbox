@@ -3,7 +3,7 @@ import { run } from "./process.ts";
 
 export type RexSession = { rex_server: string; rex_session: string };
 
-function binary(): string {
+export function bundledRexBinary(): string {
   for (const app of ["Rex", "Rex Beta"]) {
     const path = `/Applications/${app}.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`;
     try {
@@ -24,7 +24,7 @@ function rex(args: string[], server?: string): string {
     return run("rex", command);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return run(binary(), command);
+    return run(bundledRexBinary(), command);
   }
 }
 

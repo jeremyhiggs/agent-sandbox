@@ -26,6 +26,7 @@ import {
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { AGENTS, type Agent } from "../image/packages.ts";
+import { copyAgyAuth, readAgyAuth } from "./agy-auth.ts";
 import { buildImage, DEFAULT_DNS, prepareBuild, ROOT } from "./build-os.ts";
 import { failureExitCode, run } from "./process.ts";
 import {
@@ -441,6 +442,7 @@ export type Options = {
   publish?: string[];
   "no-nested-containers"?: boolean;
   "mount-codex-auth"?: boolean;
+  "copy-agy-auth"?: boolean;
   "mount-skills"?: boolean;
   detach?: boolean;
   json?: boolean;
@@ -644,6 +646,23 @@ export function createSandbox(options: Options): string {
   const workdir = checkout ?? "/workspace";
   const home = realpathSync(options.home ?? homedir());
   const mounts = mountPlan(checkout, home, options);
+  let agyAuth: string | undefined;
+  if (options["copy-agy-auth"]) {
+    const gemini = join(home, ".gemini");
+    if (
+      [...mounts].some(
+        ([target, { source }]) =>
+          inside(gemini, target) ||
+          inside(target, gemini) ||
+          hostInside(gemini, source) ||
+          hostInside(source, gemini),
+      )
+    )
+      throw new Error(
+        "Mounts cannot overlap Antigravity state with --copy-agy-auth",
+      );
+    agyAuth = readAgyAuth(home);
+  }
   const nested = !options["no-nested-containers"];
   const identity = gitIdentityEnvironment(checkout, options);
   // Keep host-relative paths for shared skills and Codex auth.
@@ -677,6 +696,7 @@ export function createSandbox(options: Options): string {
     options.dns ?? DEFAULT_DNS,
   ];
   if (!options.rex) args.push("--env", "HC_SOCKET=/tmp/agent-hc.sock");
+  if (agyAuth) args.push("--env", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true");
   if (nested)
     args.push(
       "--user",
@@ -750,6 +770,7 @@ export function createSandbox(options: Options): string {
     } else {
       run(container, ["exec", name, "mkdir", "-p", ...directories]);
     }
+    if (agyAuth) copyAgyAuth(container, name, home, agyAuth);
     if (checkout)
       run(container, [
         "exec",
@@ -963,6 +984,7 @@ function paletteContext(path?: string) {
     codex: "Codex",
     opencode: "OpenCode",
     claude: "Claude Code",
+    agy: "Antigravity",
   };
   return {
     name: `${(project || "sandbox").slice(0, 23)}-${randomUUID().slice(0, 8)}`,
@@ -1147,6 +1169,7 @@ export function parseInvocation(input: string[]) {
       publish: { type: "string", multiple: true, default: [] },
       "no-nested-containers": { type: "boolean", default: false },
       "mount-codex-auth": { type: "boolean", default: false },
+      "copy-agy-auth": { type: "boolean", default: false },
       "mount-skills": { type: "boolean", default: false },
       detach: { type: "boolean", short: "d", default: false },
       json: { type: "boolean", default: false },
@@ -1160,6 +1183,11 @@ export function parseInvocation(input: string[]) {
   if (values.skill) command = "skill";
   if (values.version) command = "version";
   const options = values as Options;
+  if (
+    options["copy-agy-auth"] &&
+    !(command === "run" && options.agent === "agy")
+  )
+    throw new Error("--copy-agy-auth requires run --agent agy");
   if (
     (options["no-nested-containers"] || options.publish?.length) &&
     !["run", "help", "skill", "version"].includes(command)
@@ -1315,12 +1343,16 @@ export function parseInvocation(input: string[]) {
           ]
         : options.agent === "opencode"
           ? ["opencode", "--standalone"]
-          : ["claude"];
+          : options.agent === "agy"
+            ? ["agy", "--dangerously-skip-permissions"]
+            : [options.agent];
     if (options.prompt !== undefined)
       argv.push(
         ...(options.agent === "opencode"
           ? [`--prompt=${options.prompt}`]
-          : ["--", options.prompt]),
+          : options.agent === "agy"
+            ? [`--prompt-interactive=${options.prompt}`]
+            : ["--", options.prompt]),
       );
   }
   return { command, options, argv, name, custom: custom !== undefined };
@@ -1382,7 +1414,7 @@ stop --name NAME               Stop the VM; retain its filesystem (unless --rm)
 delete --name NAME             Destroy the sandbox and unregister it
 status                        List managed sandboxes, including stopped ones
 build / scan                  Build or scan images
-  --agent codex|opencode|claude    Select initial image (run) and program
+  --agent codex|opencode|claude|agy  Select initial image (run) and program
   --prompt TEXT                  Interactive initial prompt; requires --agent
   -d, --detach                   Return immediately without attaching (opt-in)
   --json                         One JSON result on stdout; progress/workload output on stderr
@@ -1398,6 +1430,7 @@ build / scan                  Build or scan images
   --mount-git [PATH]              Share a checkout and Git metadata; start at its root (default: current checkout)
   --git-name NAME --git-email EMAIL   Override author/committer identity resolved from the host checkout
   --mount-codex-auth              Mount only host Codex auth.json read-only
+  --copy-agy-auth                 Copy the host Antigravity login into a new agy sandbox
   --mount-skills                  Share host agent skills read-only
   -v, --volume SOURCE:TARGET:ro|rw  Share a directory at an absolute guest path (repeatable)
   --no-nested-containers          Start an older or custom image without rootless Podman setup
@@ -1405,7 +1438,7 @@ build / scan                  Build or scan images
 Creation: --home PATH --image TAG --dns IP --cpus N --memory 4G
 Without --mount-git, workloads start in /workspace; --volume does not select the working directory.
 By default /workspace is guest-local; a directory mounted there becomes the starting location.
-Build/scan: --engine container|docker --profile base|codex|opencode|claude
+Build/scan: --engine container|docker --profile base|codex|opencode|claude|agy
 Foreground is the default. For hc supervision, launch directly from its host terminal with --detach --prompt.
 Exiting or detaching any terminal leaves its sandbox running. Bare invocation prints help.
 Agent? Run: agent-sandbox --skill
