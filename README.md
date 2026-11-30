@@ -24,20 +24,23 @@ release version and the standalone installation.
 
 ## Install
 
-You need an Apple silicon Mac supported by Apple's `container` runtime, Git and
-[mise](https://mise.jdx.dev). Herdr and Rex are optional.
+You need an Apple silicon Mac supported by Apple's `container` runtime, Git, and
+[mise](https://mise.jdx.dev) 2026.11.12 or later. Herdr and Rex are optional.
 
 ```sh
 git clone https://github.com/jeremyhiggs/agent-sandbox.git agent-sandbox
 cd agent-sandbox
 mise trust
-mise install --locked
+mise install
 mise run setup
 container system start
 mise run check
 mise run check:image
 mise run install
 ```
+
+`mise install` enforces the committed `mise.lock` for this checkout through
+`[tool_config] locked = true`. Global tools follow their own lock policy.
 
 Keep `~/.local/bin` on your `PATH`. Installation copies the runtime to
 `~/.local/share/agent-sandbox`; the source checkout can then move or be removed.

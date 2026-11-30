@@ -15,7 +15,7 @@ describe current test coverage, not a record of a fresh passing run. Follow
 ## Checks
 
 Use the pinned tools and frozen dependencies. If installation is missing or
-dependencies changed, run `mise install --locked` and `mise run setup` first.
+dependencies changed, run `mise install` and `mise run setup` first.
 Normal verification must not refresh locks.
 
 ```sh

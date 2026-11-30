@@ -6,9 +6,8 @@ This file defines repository verification requirements.
 
 1. Inspect the branch, working tree, and proposed diff. Preserve unrelated work
    and stage only explicit, task-owned paths.
-2. Use the pinned tools: `mise install --locked` and `mise run setup` when the
-   install is missing or dependencies changed. Do not refresh locks during normal
-   verification.
+2. Run `mise install` and `mise run setup` when tools are missing or dependencies
+   change. Do not refresh locks during normal verification.
 3. Run `mise run check` against the final changes. It includes formatting, lint,
    TypeScript, unit tests, lock consistency, and the live Chrome security audit.
    The browser audit checks published Linux stable fixes at Medium or higher.

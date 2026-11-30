@@ -64,7 +64,7 @@ are outside the image's exact inventory guarantee.
 ## Refresh the locks
 
 Run refresh commands only when intentionally changing dependencies. Normal
-installation uses `mise install --locked` and frozen project setup.
+installation uses `mise install` and frozen project setup.
 
 ### Host tools
 
@@ -73,12 +73,13 @@ sidecars, then review their diff:
 
 ```sh
 mise lock --upgrade --platform linux-x64,linux-arm64,macos-arm64
-mise install --locked
+mise install
 mise run fmt
 mise run lock:check
 ```
 
-Keep `[tool_config] locked = true` scoped to this project.
+Host Mise 2026.11.12 or later applies `[tool_config] locked = true` to the tools
+declared in this project. Global tools follow their own lock policy.
 
 ### OS packages
 

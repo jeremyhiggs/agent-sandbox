@@ -13,12 +13,9 @@ export function requireSmokeImage(): void {
   try {
     container = executable("container");
   } catch (cause) {
-    throw new Error(
-      "Apple Container is required. Run `mise install --locked`.",
-      {
-        cause,
-      },
-    );
+    throw new Error("Apple Container is required. Run `mise install`.", {
+      cause,
+    });
   }
   ensureContainerService(container);
   try {
