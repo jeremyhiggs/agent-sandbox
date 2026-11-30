@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { hasLocalImage } from "../packages/cli/src/build-os.ts";
 import { ensureContainerService } from "../packages/cli/src/sandbox.ts";
 import { executable } from "./process.ts";
 
@@ -18,16 +18,8 @@ export function requireSmokeImage(): void {
     });
   }
   ensureContainerService(container);
-  try {
-    execFileSync(container, ["image", "inspect", "agent-sandbox:base"], {
-      encoding: "utf8",
-      stdio: ["ignore", "ignore", "pipe"],
-    });
-  } catch (cause) {
-    const { stderr } = cause as { stderr?: string };
-    if (!stderr?.includes("image not found:")) throw cause;
+  if (!hasLocalImage(container, "agent-sandbox:base"))
     throw new Error(
       "The local agent-sandbox:base image is missing. Run `mise run build`.",
     );
-  }
 }

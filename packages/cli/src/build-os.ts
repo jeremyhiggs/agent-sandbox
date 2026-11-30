@@ -15,6 +15,20 @@ import { PROFILES } from "../image/packages.ts";
 import { ROOT } from "./paths.ts";
 export const DEFAULT_DNS = process.env.CONTAINER_DNS ?? "1.1.1.1";
 
+export function hasLocalImage(container: string, image: string): boolean {
+  try {
+    execFileSync(container, ["image", "inspect", image], {
+      encoding: "utf8",
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    return true;
+  } catch (error) {
+    const { stderr } = error as { stderr?: string };
+    if (stderr?.includes("image not found:")) return false;
+    throw error;
+  }
+}
+
 export function prepareBuild(stdout: 1 | 2 = 1): string {
   execFileSync("node", [join(import.meta.dirname, "check-locks.ts")], {
     stdio: ["inherit", stdout, 2],

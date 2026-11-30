@@ -113,8 +113,11 @@ to one that already exists. Names use 1–50 lowercase letters, digits, hyphens 
 underscores, starting with a letter or digit. Herdr limits names to 32 characters.
 A bare CLI invocation prints help.
 
-`run` and `start` start the Apple Container service when it is stopped. The
-first-time installation commands set up the kernel and build the sandbox images.
+`run` and `start` start the Apple Container service when it is stopped. When
+`run` selects a default profile whose image is missing locally, it builds it
+from the pinned inputs before creating the sandbox. The first launch may take a
+few minutes. The first-time installation commands set up the kernel and can
+prebuild the images.
 
 ### Starting directory and settings
 
@@ -343,9 +346,9 @@ before selecting it there.
 single profile with `agent-sandbox build --profile codex`. The launcher controls
 the sandbox lifetime and initial workload, even with a custom `--image`.
 
-Run `agent-sandbox build --profile agy` to build the Antigravity image. Use
-`agent-sandbox run --name antigravity --agent agy` or select **Antigravity** in
-the launch palette. Sign in inside the sandbox or use `--copy-agy-auth` to copy
+Use `agent-sandbox run --name antigravity --agent agy` or select **Antigravity** in
+the launch palette. The launcher builds the image if it is missing. Sign in
+inside the sandbox or use `--copy-agy-auth` to copy
 your existing Antigravity login. See [Antigravity login](sharing.md#antigravity-login).
 The launcher passes `--dangerously-skip-permissions` to enable YOLO mode. The
 image pins `agy` and disables automatic updates.

@@ -45,7 +45,12 @@ import {
 } from "../../rex/session.ts";
 import { AGENTS, type Agent } from "../image/packages.ts";
 import { copyAgyAuth, readAgyAuth } from "./agy-auth.ts";
-import { buildImage, DEFAULT_DNS, prepareBuild } from "./build-os.ts";
+import {
+  buildImage,
+  DEFAULT_DNS,
+  hasLocalImage,
+  prepareBuild,
+} from "./build-os.ts";
 import { ROOT } from "./paths.ts";
 import { scanImage } from "./vulnerabilities.ts";
 
@@ -646,6 +651,24 @@ export function createSandbox(options: Options): string {
     );
   }
   ensureContainerService(container);
+  const profile = options.agent ?? "base";
+  const image = options.image ?? `agent-sandbox:${profile}`;
+  if (options.image === undefined && !hasLocalImage(container, image)) {
+    console.error(
+      `Building missing image ${image}. The first launch may take a few minutes.`,
+    );
+    try {
+      buildImage({ profile, dns: options.dns }, prepareBuild(2), 2);
+    } catch (cause) {
+      throw Object.assign(
+        new Error(
+          `Could not build ${image}. Run \`agent-sandbox build --profile ${profile}\` for details.`,
+          { cause },
+        ),
+        { exitCode: failureExitCode(cause) },
+      );
+    }
+  }
   const rex = options.rex ? createRexSession(name) : undefined;
   if (rex) {
     labels[REX_SESSION_LABEL] = rex.rex_session;
@@ -665,10 +688,7 @@ export function createSandbox(options: Options): string {
     args.push("--label", `${key}=${value}`);
   let started = false;
   try {
-    run(container, [
-      ...args,
-      options.image ?? `agent-sandbox:${options.agent ?? "base"}`,
-    ]);
+    run(container, [...args, image]);
     started = true;
     const directories = [home, workdir, CODEX_SQLITE_HOME];
     if (options.agent === "codex" || sharedCodex) directories.push(codex);

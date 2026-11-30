@@ -45,10 +45,18 @@ else if (args[0] === 'image' && args[1] === 'save') {
 }
 else if (args[0] === 'image' && args[1] === 'inspect') {
   if (process.env.JSON_TEST_INSPECT_EXIT) process.exit(Number(process.env.JSON_TEST_INSPECT_EXIT));
+  if (args.at(-1) === process.env.JSON_TEST_MISSING_IMAGE && !fs.existsSync(process.env.JSON_TEST_BUILT_IMAGE)) {
+    console.error('Error: image not found: ' + args.at(-1));
+    process.exit(1);
+  }
   const images = {'fixture/requested:dev':'sha256:requested','agent-sandbox:base':'sha256:base','agent-sandbox:codex':'sha256:codex','agent-sandbox:opencode':'sha256:opencode','agent-sandbox:claude':'sha256:claude','agent-sandbox:agy':'sha256:agy'};
   const digest = images[args.at(-1)];
   if (!digest) { console.error('Unexpected image reference: ' + args.at(-1)); process.exit(8); }
   console.log(digest + ' linux/arm64');
+}
+else if (args[0] === 'build' && process.env.JSON_TEST_BUILT_IMAGE) {
+  fs.writeFileSync(process.env.JSON_TEST_BUILT_IMAGE, args[args.indexOf('--tag')+1]);
+  console.log('image build output');
 }
 else if (args[0] === 'ls') console.log(process.env.JSON_TEST_LIST ?? JSON.stringify([{configuration:{id:name,labels:{'dev.agent-container.managed':'true'},private:'must not leak'},status:{state:'running'}},{configuration:{id:'legacy',labels:{'dev.codex-sandbox.managed':'true'}},status:{state:'stopped'}},{configuration:{id:'unrelated',labels:{}},status:{state:'running'}},{configuration:{id:'boolean-label',labels:{'dev.agent-container.managed':true}},status:{state:'running'}}]));
 else if (args[0] === 'exec') {
@@ -113,6 +121,101 @@ function invoke(args: string[], env: NodeJS.ProcessEnv, input?: string) {
     encoding: "utf8",
   });
 }
+
+test("run builds its missing bundled profile and reuses the built image", () =>
+  fixture((root, env) => {
+    env.JSON_TEST_MISSING_IMAGE = "agent-sandbox:agy";
+    env.JSON_TEST_BUILT_IMAGE = join(root, "built-image");
+    writeFileSync(
+      join(root, "bin", "apko"),
+      `#!${process.execPath}
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const args = process.argv.slice(2), out = args.at(-1);
+fs.appendFileSync(process.env.JSON_TEST_LOG, JSON.stringify(['apko', ...args]) + '\\n');
+const digest = crypto.createHash('sha256').update(out).digest('hex');
+const blobs = path.join(out, 'blobs', 'sha256');
+fs.mkdirSync(blobs, { recursive: true });
+fs.writeFileSync(path.join(blobs, digest), out);
+fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({layers:[{digest:'sha256:'+digest,mediaType:'application/vnd.oci.image.layer.v1.tar+gzip'}]}));
+`,
+      { mode: 0o755 },
+    );
+    const calls = (): string[][] =>
+      readFileSync(env.JSON_TEST_LOG!, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    try {
+      const launch = () =>
+        invoke(
+          [
+            "run",
+            "--name",
+            "json-test",
+            "--agent",
+            "agy",
+            "--detach",
+            "--json",
+          ],
+          env,
+        );
+      const cold = launch();
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(JSON.parse(cold.stdout).data.name, "json-test");
+      assert.match(cold.stderr, /image build output/);
+      const warm = launch();
+      assert.equal(warm.status, 0, warm.stderr);
+      const custom = invoke(
+        [
+          "run",
+          "--name",
+          "json-test",
+          "--image",
+          "fixture/requested:dev",
+          "--detach",
+          "--json",
+        ],
+        env,
+      );
+      assert.equal(custom.status, 0, custom.stderr);
+      assert.deepEqual(
+        calls()
+          .filter(([command]) => ["image", "build", "run"].includes(command))
+          .map((args) => [
+            args[0],
+            args[0] === "build"
+              ? args[args.indexOf("--target") + 1]
+              : args.at(-1),
+          ]),
+        [
+          ["image", "agent-sandbox:agy"],
+          ["build", "agy"],
+          ["run", "agent-sandbox:agy"],
+          ["image", "agent-sandbox:agy"],
+          ["run", "agent-sandbox:agy"],
+          ["run", "fixture/requested:dev"],
+        ],
+      );
+      assert.equal(
+        readFileSync(env.JSON_TEST_BUILT_IMAGE!, "utf8"),
+        "agent-sandbox:agy",
+      );
+    } finally {
+      const apko = calls().find(([command]) => command === "apko");
+      const build = calls().find(([command]) => command === "build");
+      if (apko)
+        rmSync(apko[apko.indexOf("--sbom-path") + 1], {
+          recursive: true,
+          force: true,
+        });
+      const archive = build?.find((arg) => arg.startsWith("OS_ARCHIVE="));
+      if (archive)
+        rmSync(join(ROOT, archive.slice("OS_ARCHIVE=".length)), {
+          force: true,
+        });
+    }
+  }));
 
 test("Antigravity login is copied only when requested and never passed as a mount or argument", () =>
   fixture((root, env) => {

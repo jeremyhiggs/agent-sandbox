@@ -11,7 +11,8 @@
   in Rex on mobile without a focused pane. Each successful action shows a
   confirmation with the sandbox name. See the [command palette guide](docs/usage.md#command-palettes).
 - The launcher starts the Apple Container service on demand when creating or
-  starting a sandbox.
+  starting a sandbox. When a default profile image is missing, the launcher
+  builds it before creating the sandbox.
 - Use `--agent agy` or choose **Antigravity** in the palette to launch the
   checksum-pinned Google Antigravity CLI image. Optionally copy your host login
   into the guest with `--copy-agy-auth`.
