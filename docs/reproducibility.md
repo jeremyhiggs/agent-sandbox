@@ -104,8 +104,9 @@ mise run lock:tools
 mise run lock:check
 ```
 
-`lock:tools` refreshes pnpm and hc archive metadata and the four pnpm graphs,
-checking hc archives against the vendor manifest. To update `agy`, verify both
+`lock:tools` refreshes the native Linux pnpm and hc archive pins and the four
+pnpm graphs. It verifies pnpm archives against GitHub release checksums and hc
+archives against the vendor manifest. To update `agy`, verify both
 versioned Linux archives against Google's platform manifest SHA-512 hashes,
 then store their URLs and SHA-256 hashes in `packages/cli/image/artifacts.json` and update
 `IMAGE_AGY_VERSION` in `mise.toml`. Update the pasta and Compose
@@ -135,7 +136,7 @@ Trivy exception in `.trivyignore.yaml` is:
 | Field    | Scope                                                                                      |
 | -------- | ------------------------------------------------------------------------------------------ |
 | Advisory | [CVE-2026-112366 / GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) |
-| Package  | `picomatch@4.0.7`, bundled in pnpm 11.28.12                                                |
+| Package  | `picomatch@4.0.7`, bundled in the image's pnpm 12.25.1                                     |
 | Path     | `opt/pnpm/dist/node_modules/picomatch/package.json`                                        |
 | Expiry   | 2026-12-18                                                                                 |
 

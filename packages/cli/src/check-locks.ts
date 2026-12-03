@@ -160,9 +160,7 @@ for (const tool of ["pnpm", "hc", "agy"]) {
     process.env[`IMAGE_${tool.toUpperCase()}_VERSION`],
     `${tool} archive lock differs from mise pin`,
   );
-  for (const entry of tool === "pnpm"
-    ? [artifacts.pnpm]
-    : [artifacts[tool].arm64, artifacts[tool].amd64]) {
+  for (const entry of [artifacts[tool].arm64, artifacts[tool].amd64]) {
     assert.match(entry.sha256, /^[a-f0-9]{64}$/);
     assert.ok(entry.url.startsWith("https://"));
     if (tool === "agy")

@@ -31,7 +31,7 @@ const locks = JSON.parse(
   readFileSync(join(import.meta.dirname, "artifacts.json"), "utf8"),
 ) as {
   agy: Release;
-  pnpm: SingleRelease;
+  pnpm: Release;
   hc: Release;
   passt: Release;
   "podman-compose": SingleRelease;
@@ -74,7 +74,7 @@ async function install(
     process.env[tool.toUpperCase() + "_VERSION"],
     tool + " artifact lock differs from mise pin",
   );
-  const artifact = tool === "pnpm" ? locks.pnpm : locks[tool][arch];
+  const artifact = release[arch];
   await withVerifiedArchive(tool, artifact, ".tar.gz", (archive) => {
     mkdirSync(destination, { recursive: true });
     run("tar", ["-xzf", archive, "-C", destination, ...members]);
@@ -92,8 +92,8 @@ if (process.argv[2] === "agy") {
   process.exit(0);
 }
 
-await install("pnpm", "/opt/pnpm", ["--strip-components=1"]);
-symlinkSync("/opt/pnpm/bin/pnpm.cjs", "/usr/local/bin/pnpm");
+await install("pnpm", "/opt/pnpm", []);
+symlinkSync("/opt/pnpm/pnpm", "/usr/local/bin/pnpm");
 const manifest = JSON.parse(
   readFileSync("/opt/tools/base/package.json", "utf8"),
 ) as { dependencies: Record<string, string> };

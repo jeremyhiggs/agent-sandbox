@@ -18,6 +18,9 @@
   into the guest with `--copy-agy-auth`.
 - Updated the shared Wolfi `libexpat1` package to fix CVE-2026-124317 and
   CVE-2026-128241 on arm64 and amd64.
+- Updated the shared Wolfi glibc and OpenSSL packages and Chrome
+  `158.0.8127.107` with security fixes for both architectures.
+- Updated image pnpm to `12.25.1`, which bundles the patched `tar 8.0.2`.
 
 ## 0.2.0
 

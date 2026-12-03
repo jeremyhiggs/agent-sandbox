@@ -33,9 +33,15 @@
     "version": "0.0~git20261002.cba3570-1"
   },
   "pnpm": {
-    "sha256": "d0c42f9232c9685056b432f8b07631bbabd245d40ede9a982919c7a7ada40aa7",
-    "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.28.12.tgz",
-    "version": "11.28.12"
+    "amd64": {
+      "sha256": "390495e98adbed7ff00d8c2828d68ee39ad0b5bd95490e1e1be745e5fdbb7723",
+      "url": "https://github.com/pnpm/pnpm/releases/download/v12.25.1/pnpm-linux-x64.tar.gz"
+    },
+    "arm64": {
+      "sha256": "808a65b1794fd9da3f573e250694fd643c5c756c3c4dd54df36dafb165c710a3",
+      "url": "https://github.com/pnpm/pnpm/releases/download/v12.25.1/pnpm-linux-arm64.tar.gz"
+    },
+    "version": "12.25.1"
   },
   "podman-compose": {
     "sha256": "98e48af25d44c10ecef948163bfcca002e32aa8bbb7e66593fbd4faff7270c30",
