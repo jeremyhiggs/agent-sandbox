@@ -77,6 +77,7 @@ provider environment variables.
 | Codex       | Opt into the read-only auth-file mount below, or sign in inside the guest |
 | Claude Code | Run `claude auth login` in the guest; no host-auth preset or config copy  |
 | OpenCode    | Run `opencode auth login` in the guest; no host-auth preset               |
+| Antigravity | Sign in inside the guest or [copy the host login](#antigravity-login)     |
 
 Claude and OpenCode authenticated workflows and refresh remain unverified.
 Version checks and fake-state tests do not establish provider or subscription

@@ -10,6 +10,7 @@ see the [README](../README.md). For file access and host supervision, see
 - [Structured output](#structured-output)
 - [Stop, restart, and delete](#stop-restart-and-delete)
 - [Images](#images)
+- [Google Antigravity](#google-antigravity)
 - [Repository mise configuration](#repository-mise-configuration)
 
 ## Installation
@@ -39,34 +40,58 @@ The CLI version and the image's tool versions are independent.
 
 ## Command palettes
 
-Run `mise run install` before enabling the palette entries. Search for
-**Launch Agent Sandbox…** in either app. Choose whether to share a Git checkout
-before launching. **Use current checkout** appears when the active local pane
-or space resolves to a Git checkout. To share a different checkout directly,
-select **Enter checkout path…** in Rex or **Choose checkout folder…** in Herdr.
-Select **Load projects…** to search the host's home directory, then filter the
-results or use **Change search folder…** to search elsewhere. Manual selection
-and project discovery also work without a focused pane, including in Rex on mobile.
+Run `mise run install` before configuring the [Rex](#configure-rex) or
+[Herdr](#configure-herdr) palette.
+
+### Launch and choose a checkout
+
+Search the command palette for **Launch Agent Sandbox…**. Choose a program,
+name the sandbox, and choose whether to share a Git checkout. Rex asks about
+the checkout first. Herdr presents the options in one form.
+[Herdr launch form](images/herdr-sandbox-launch.png)
+
+- Select **Use current checkout** when the active local pane or space is in the
+  project you want to share.
+- Select **Enter checkout path…** in Rex or **Choose checkout folder…** in Herdr
+  when you know the folder you want to share.
+- Select **Load projects…** to search the host's home directory. Filter the
+  list or use **Change search folder…** to search elsewhere. Manual selection
+  and discovery also work without a focused pane, including in Rex on mobile.
+- Choose **Launch without a checkout** in Rex or **Without a checkout** in Herdr
+  to work in the guest's own filesystem.
+
+![Rex checkout prompt with current checkout, manual path entry, project discovery, and a launch without sharing](images/rex-sandbox-checkout.png)
 
 Discovery includes linked Git worktrees and independent nested checkouts. It
 skips unreadable or broken repositories, Git submodules, hidden folders, and
 common build and dependency folders. It skips `Library` when searching the
-default home folder. Checkout sharing is read/write. You can also share a host
-Codex login read-only or copy the Antigravity login into the guest. Choose a
-program and sandbox name, then confirm to open the workload in its own Rex
-session or Herdr space.
+default home folder.
 
-![Herdr launch dialog with program, sandbox name, and checkout sharing options](images/herdr-sandbox-launch.png)
+![Herdr Git checkout picker with a filter and controls to change the search folder](images/herdr-project-picker.png)
 
-In either app, **Start Agent Sandbox…** lists stopped sandboxes and **Stop Agent
-Sandbox…** lists running sandboxes. Each app lists its own sandboxes. Starting
-opens a shell. Stopping ends guest processes and keeps its files unless the
-sandbox was created with `--rm`.
+Shared checkouts are read/write. Choose separately whether to share a host
+Codex login read-only or copy an Antigravity login. Launch opens the workload
+in a dedicated Rex session or Herdr space. See [file sharing and authentication](sharing.md).
+
+The launcher starts the Apple Container service when needed and builds a missing
+bundled image before it creates the sandbox. A first launch can take a few
+minutes. Herdr shows **Launching…** while it waits. The CLI reports the image
+build on the terminal when you launch from the command line.
+
+### Start or stop a sandbox
+
+Search for **Start Agent Sandbox…** to list stopped sandboxes or **Stop Agent
+Sandbox…** to list running sandboxes. Each integration shows the sandboxes it
+manages. In Herdr, **Manage sandboxes…** in the launch form also opens the list.
+Starting opens a shell. Stopping ends guest processes and keeps the guest's
+files unless the sandbox was created with `--rm`.
 
 After a successful launch, start, or stop, Rex displays a confirmation and
 Herdr shows a success toast with the sandbox name.
 
 ![Herdr success toasts for creating, starting, and stopping sandboxes](images/herdr-sandbox-confirmations.png)
+
+### Configure Rex
 
 For Rex, add this line to `~/.config/rex/init.lua` (or the config selected by
 `REX_CONFIG`), then run `rex config check` and `rex config reload`.
@@ -82,6 +107,8 @@ to refresh their cached actions.
 
 If you installed to custom locations, pass the absolute path to the
 `agent-sandbox` command as the final argument and adjust the module path.
+
+### Configure Herdr
 
 For Herdr, install the palette mod. It uses `agent-sandbox` from the host's
 `PATH` and launches the sandbox locally, including when viewing a remote space.
@@ -346,16 +373,33 @@ before selecting it there.
 single profile with `agent-sandbox build --profile codex`. The launcher controls
 the sandbox lifetime and initial workload, even with a custom `--image`.
 
-Use `agent-sandbox run --name antigravity --agent agy` or select **Antigravity** in
-the launch palette. The launcher builds the image if it is missing. Sign in
-inside the sandbox or use `--copy-agy-auth` to copy
-your existing Antigravity login. See [Antigravity login](sharing.md#antigravity-login).
-The launcher passes `--dangerously-skip-permissions` to enable YOLO mode. The
-image pins `agy` and disables automatic updates.
-
 The amd64 OpenCode image requires AVX2 and uses its standard x64 binary. Arm64
 Apple silicon images are unaffected. See [OpenCode's installer](https://opencode.ai/v2/install)
 for its vendor CPU selection behavior.
+
+## Google Antigravity
+
+Choose **Antigravity** in **Launch Agent Sandbox…** in Rex or Herdr, or run:
+
+```sh
+agent-sandbox run --name antigravity --agent agy
+```
+
+The launcher uses the checksum-pinned Antigravity CLI in `agent-sandbox:agy`
+with automatic updates disabled. The first launch builds this image if it is
+missing.
+
+Antigravity runs in YOLO mode. The launcher passes
+`--dangerously-skip-permissions` so the agent can act inside the guest without
+asking for approval on each operation. This includes any checkout you choose
+to share read/write.
+
+Sign in inside the guest, or select **Copy host Antigravity login into the
+sandbox**. On the command line, use `--copy-agy-auth`. Antigravity can refresh
+the copied login inside the guest. See [Antigravity login](sharing.md#antigravity-login)
+for details about the token file and macOS Keychain.
+
+![Herdr launch dialog with Antigravity selected and the optional login-copy setting](images/herdr-antigravity-launch.png)
 
 ## Repository mise configuration
 

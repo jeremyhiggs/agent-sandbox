@@ -177,11 +177,13 @@ core, drives the palette views through fixture commands, and uses Herdr's
 built-in window capture. It saves the PNGs under
 `.artifacts/screenshots/herdr/`.
 
-For Rex, use a clean macOS test login with a single Rex window, its local server,
-and the [Agent Sandbox palette](usage.md#command-palettes)
-installed from the checkout under test. Enable Rex Remote Control on that
-client. Grant Screen Recording and Accessibility to the terminal that runs the
-test. Get the local desktop client ID from `rex client ls`, then run:
+For Rex, use a clean macOS test login with one Rex window attached to a
+dedicated local test server. Install the [Agent Sandbox palette](usage.md#configure-rex)
+from the checkout under test and enable Rex Remote Control on that client.
+Set `REX_SERVER` to the test server's Unix socket endpoint so `rex client ls`
+and the capture command use the same server. Grant Screen Recording and
+Accessibility to the terminal that runs the test. Get the desktop client ID
+from `rex client ls`, then run:
 
 ```sh
 mise run screenshots:rex -- --client CLIENT_ID

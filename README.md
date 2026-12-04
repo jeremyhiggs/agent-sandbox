@@ -49,8 +49,10 @@ versions, checksums and frozen dependency graphs; launching a sandbox does not
 refresh them. See [installation details](docs/usage.md#installation) and
 [reproducibility](docs/reproducibility.md).
 
-Rex and Herdr can open **Launch Agent Sandbox…** from their command palettes.
-See [palette setup](docs/usage.md#command-palettes).
+Use **Launch Agent Sandbox…**, **Start Agent Sandbox…**, and **Stop Agent Sandbox…**
+from the Rex or Herdr command palette. Launch lets you share a Git checkout by
+selecting the current project, entering a path, or searching a list of checkouts.
+See [palette setup and screenshots](docs/usage.md#command-palettes).
 
 ## Run an agent
 
@@ -72,8 +74,10 @@ agent-sandbox run --name scratch --agent codex
 ```
 
 Use `--agent claude`, `--agent opencode`, or `--agent agy` for the other agent
-images, or omit `--agent` for Bash. Sign in inside the sandbox or copy an
-existing Antigravity login with `--copy-agy-auth`.
+images, or omit `--agent` for Bash. You can also select **Antigravity** in
+either palette. It runs in YOLO mode, with an option to copy your host login.
+See [launching Google Antigravity](docs/usage.md#google-antigravity).
+
 Every image includes mise, Node, pnpm, Git, Git LFS, GitHub CLI, hc,
 agent-browser, Chrome, Podman and Podman Compose. New sandboxes can
 [run rootless containers inside the guest](docs/usage.md#nested-containers).
