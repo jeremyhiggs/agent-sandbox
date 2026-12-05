@@ -1,9 +1,17 @@
 import { accessSync, constants } from "node:fs";
-import { run } from "../../scripts/process.ts";
+import { executable, run } from "../../scripts/process.ts";
 
 export type RexSession = { rex_server: string; rex_session: string };
 
-export function bundledRexBinary(): string {
+export function findRexBinary(): string {
+  try {
+    return executable("rex");
+  } catch {
+    return bundledRexBinary();
+  }
+}
+
+function bundledRexBinary(): string {
   for (const app of ["Rex", "Rex Beta"]) {
     const path = `/Applications/${app}.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`;
     try {

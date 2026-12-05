@@ -13,13 +13,13 @@ import {
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { executable, run } from "../../scripts/process.ts";
+import { run } from "../../scripts/process.ts";
 import {
   requireSmokeHost,
   requireSmokeImage,
 } from "../../scripts/smoke-preflight.ts";
 import { CLI_ENTRY } from "../cli/src/paths.ts";
-import { bundledRexBinary } from "./session.ts";
+import { findRexBinary } from "./session.ts";
 
 type Terminal = { rex_session: string; terminal: string };
 type Container = {
@@ -37,13 +37,7 @@ async function waitFor(description: string, ready: () => boolean) {
 }
 
 requireSmokeHost();
-const rexBinary = (() => {
-  try {
-    return executable("rex");
-  } catch {
-    return bundledRexBinary();
-  }
-})();
+const rexBinary = findRexBinary();
 requireSmokeImage();
 // A short path leaves room for the macOS Unix socket path limit.
 const root = realpathSync(mkdtempSync("/tmp/agent-sandbox-rex-"));

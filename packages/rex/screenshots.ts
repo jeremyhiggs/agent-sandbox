@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { CLI_ENTRY, ROOT } from "../cli/src/paths.ts";
-import { bundledRexBinary } from "./session.ts";
+import { findRexBinary } from "./session.ts";
 
 const { values } = parseArgs({
   options: {
@@ -26,11 +26,7 @@ assert.ok(
 );
 assert.match(values.window, /^\d+$/, "Window must be a macOS window ID.");
 const client = values.client;
-const { error: pathError } = spawnSync("rex", ["version"], { stdio: "ignore" });
-const binary =
-  (pathError as NodeJS.ErrnoException | undefined)?.code === "ENOENT"
-    ? bundledRexBinary()
-    : "rex";
+const binary = findRexBinary();
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );

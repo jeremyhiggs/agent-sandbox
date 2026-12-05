@@ -9,6 +9,7 @@ export const SPACE_LABEL = "dev.agent-container.herdr-space";
 export const TAB_LABEL = "dev.agent-container.herdr-tab";
 
 type Labels = Record<string, string>;
+type Machine = { name: string; via?: boolean; target?: string };
 
 export function hostHC(labels: Labels, args: string[]): string {
   const env: NodeJS.ProcessEnv = {
@@ -28,11 +29,8 @@ export function hostHC(labels: Labels, args: string[]): string {
 export function registerSandbox(name: string, labels: Labels): void {
   if (labels[HERDR_LABEL] !== "true") return;
   executable("hc");
-  const machines = JSON.parse(hostHC(labels, ["machine", "ls", "--json"]));
+  const existing = findMachine(name, labels);
   const via = labels[VIA_LABEL] || hcTransport(name);
-  const existing = machines.machines.find(
-    (machine: { name: string }) => machine.name === name,
-  );
   if (existing) {
     if (sameTransport(existing, via)) return;
     throw new Error(
@@ -42,6 +40,22 @@ export function registerSandbox(name: string, labels: Labels): void {
   hostHC(labels, ["machine", "add", "--name", name, "--via", via]);
 }
 
+export function unregisterSandbox(name: string, labels: Labels): void {
+  const existing = findMachine(name, labels);
+  if (!existing) return;
+  const via = labels[VIA_LABEL] || hcTransport(name);
+  if (!sameTransport(existing, via))
+    throw new Error(`Refusing to remove a different hc transport: ${name}`);
+  hostHC(labels, ["machine", "rm", name]);
+}
+
+function findMachine(name: string, labels: Labels): Machine | undefined {
+  const { machines } = JSON.parse(
+    hostHC(labels, ["machine", "ls", "--json"]),
+  ) as { machines: Machine[] };
+  return machines.find((machine) => machine.name === name);
+}
+
 export function hcTransport(
   name: string,
   container = executable("container"),
@@ -49,10 +63,7 @@ export function hcTransport(
   return [container, "exec", "-i", name, "sh", "-c"].map(quote).join(" ");
 }
 
-export function sameTransport(
-  machine: { via?: boolean; target?: string },
-  via: string,
-): boolean {
+function sameTransport(machine: Machine, via: string): boolean {
   return machine.via === true && machine.target === via;
 }
 

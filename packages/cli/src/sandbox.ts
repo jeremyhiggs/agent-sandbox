@@ -32,8 +32,8 @@ import {
   hostHC,
   registerSandbox,
   SPACE_LABEL,
-  sameTransport,
   TAB_LABEL,
+  unregisterSandbox,
   VIA_LABEL,
 } from "../../herdr/host.ts";
 import {
@@ -739,18 +739,7 @@ export function stop(name: string, remove = false): void {
       labels[HERDR_LABEL] === "true" ||
       labels[LEGACY_LABEL] === "true"
     ) {
-      const machines = JSON.parse(hostHC(labels, ["machine", "ls", "--json"]));
-      const machine = machines.machines.find(
-        (machine: { name: string }) => machine.name === name,
-      );
-      if (machine) {
-        const via = labels[VIA_LABEL] || hcTransport(name);
-        if (!sameTransport(machine, via))
-          throw new Error(
-            `Refusing to remove a different hc transport: ${name}`,
-          );
-        hostHC(labels, ["machine", "rm", name]);
-      }
+      unregisterSandbox(name, labels);
     }
   } finally {
     run("container", remove ? ["delete", "--force", name] : ["stop", name]);

@@ -80,6 +80,9 @@ const files = [
   "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
+  "packages/herdr/host.ts",
+  "packages/rex/palette.lua",
+  "packages/rex/session.ts",
   ...globSync(
     [
       ".mise/locks/*/*/package.json",
@@ -92,12 +95,8 @@ const files = [
       "packages/cli/image/*.yaml",
       "packages/cli/image/tools/*/package.json",
       "packages/cli/image/tools/*/pnpm-lock.yaml",
-      "packages/herdr/*/*.js",
+      "packages/herdr/*/main.js",
       "packages/herdr/*/mod.json",
-      "packages/herdr/*.ts",
-      "packages/rex/*.lua",
-      "packages/rex/*.swift",
-      "packages/rex/*.ts",
       "skills/*/SKILL.md",
     ],
     { cwd: ROOT },
