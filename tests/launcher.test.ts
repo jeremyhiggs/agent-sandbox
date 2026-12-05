@@ -22,7 +22,7 @@ import {
   ROOT,
   repositoryMounts,
   withSymlinkTargets,
-} from "../scripts/sandbox.ts";
+} from "../packages/cli/src/sandbox.ts";
 
 function fixture(fn: (root: string) => void) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-test-")));
@@ -35,19 +35,29 @@ function fixture(fn: (root: string) => void) {
 
 function fakeRuntime(root: string) {
   const bin = join(root, "bin"),
-    log = join(root, "container.jsonl");
+    log = join(root, "container.jsonl"),
+    state = join(root, "container-labels.json");
   mkdirSync(bin);
   writeFileSync(
     join(bin, "container"),
     `#!/usr/bin/env node
 const fs = require('node:fs'), args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
-if (args[0] === 'inspect') console.log(JSON.stringify([{configuration:{labels:{'dev.agent-container.managed':'true','dev.agent-container.herdr':'false','dev.agent-container.checkout':'/workspace'}}}]));
+const state = ${JSON.stringify(state)};
+if (args[0] === 'run') {
+  const labels = Object.fromEntries(args.flatMap((arg, index) => arg === '--label' ? [args[index + 1].split(/=(.*)/s).slice(0, 2)] : []));
+  fs.writeFileSync(state, JSON.stringify(labels));
+}
+if (args[0] === 'inspect') {
+  const labels = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state)) : {'dev.agent-container.managed':'true','dev.agent-container.herdr':'false','dev.agent-container.checkout':'/workspace'};
+  console.log(JSON.stringify([{configuration:{labels}}]));
+}
 if (args[0] === 'exec' && args[2] === 'hc' && args[3] === 'run') console.log(JSON.stringify({address:'t1'}));
 `,
     { mode: 0o755 },
   );
   return {
+    bin,
     env: { ...process.env, PATH: `${bin}:${dirname(process.execPath)}` },
     calls: (): string[][] =>
       readFileSync(log, "utf8")
@@ -56,6 +66,124 @@ if (args[0] === 'exec' && args[2] === 'hc' && args[3] === 'run') console.log(JSO
         .map((line) => JSON.parse(line)),
   };
 }
+
+test("Rex and Herdr creation options are mutually exclusive", () => {
+  const launch = ["run", "--name", "worker", "--rex"];
+  assert.equal(parseInvocation(launch).options.rex, true);
+  for (const flags of [
+    ["--herdr"],
+    ["--hc-session", "review"],
+    ["--herdr-space", "worker/space", "--herdr-tab", "worker/tab"],
+  ])
+    assert.throws(
+      () => parseInvocation([...launch, ...flags]),
+      /--rex.*mutually exclusive/,
+    );
+  assert.throws(
+    () => parseInvocation(["shell", "--name", "worker", "--rex"]),
+    /--rex.*creation/,
+  );
+});
+
+test("Rex launches literal guest workloads and reuses the recorded session", () => {
+  fixture((root) => {
+    const { bin, calls, env } = fakeRuntime(root);
+    const log = join(root, "rex.jsonl");
+    const server = "unix:///tmp/rex-test.sock";
+    const session = "session:9d1af292-eb34-4448-bbe3-128c86a3c0a2";
+    const block = "block:6e7a6fdc-f843-4707-93ac-e7e24fe85891";
+    writeFileSync(
+      join(bin, "rex"),
+      `#!/usr/bin/env node
+const fs = require('node:fs'), args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
+if (args.includes('whoami')) console.log(JSON.stringify({endpoint: ${JSON.stringify(server)}, principal: {kind: 'peer', uid: process.getuid()}}));
+if (args.includes('session.create')) console.log(JSON.stringify({session_id: ${JSON.stringify(session)}}));
+if (args.includes('run')) console.log(JSON.stringify({block_ids: [${JSON.stringify(block)}]}));
+if (args.includes('ls') && args.includes('block')) console.log(JSON.stringify({blocks: [{block_id: ${JSON.stringify(block)}}]}));
+if (args.includes('ls') && !args.includes('block')) console.log(JSON.stringify({sessions: [{session_id: ${JSON.stringify(session)}}]}));
+`,
+      { mode: 0o755 },
+    );
+    const invoke = (command: string, ...args: string[]) =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            join(ROOT, "packages/cli/src/sandbox.ts"),
+            command,
+            "--name",
+            "worker",
+            "--json",
+            ...args,
+          ],
+          { cwd: root, env, encoding: "utf8" },
+        ),
+      ).data;
+    const launched = invoke(
+      "run",
+      "--rex",
+      "--no-nested-containers",
+      "--exec",
+      "printf",
+      "%s",
+      "literal; $(x)",
+    );
+    assert.deepEqual(launched, {
+      name: "worker",
+      detached: true,
+      terminal: block,
+      address: block,
+      rex_server: server,
+      rex_session: session,
+    });
+    assert.equal(
+      invoke("shell", "--detach", "--agent", "codex", "--prompt", "Say hi")
+        .terminal,
+      block,
+    );
+    assert.deepEqual(invoke("terminals").blocks, [{ block_id: block }]);
+    invoke("stop");
+    assert.equal(invoke("start", "--detach").rex_session, session);
+    invoke("delete");
+    const rexCalls: string[][] = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(
+      rexCalls.filter((args) => args.includes("session.create")).length,
+      1,
+    );
+    const workloads = rexCalls.filter((args) => args.includes("run"));
+    assert.equal(workloads.length, 3);
+    for (const args of workloads)
+      assert.equal(args[args.indexOf("-s") + 1], session);
+    assert.deepEqual(workloads[0].slice(workloads[0].indexOf("--") + 1), [
+      join(bin, "container"),
+      "exec",
+      "-it",
+      "--workdir",
+      "/workspace",
+      "worker",
+      "printf",
+      "%s",
+      "literal; $(x)",
+    ]);
+    assert.deepEqual(workloads[1].slice(-2), ["--", "Say hi"]);
+    assert.deepEqual(rexCalls.at(-1)?.slice(-2), ["kill", session]);
+    const containerCalls = calls();
+    assert.ok(containerCalls.some((args) => args[0] === "start"));
+    assert.ok(containerCalls.some((args) => args[0] === "stop"));
+    assert.ok(containerCalls.some((args) => args[0] === "delete"));
+    assert.ok(
+      containerCalls.every(
+        (args) =>
+          !args.includes("hc") &&
+          !args.some((arg) => arg.startsWith("HC_SOCKET=")),
+      ),
+    );
+  });
+});
 
 test("nested port mappings accept only two numeric TCP ports at creation", () => {
   const args = ["run", "--name", "nested"];
@@ -709,7 +837,7 @@ test("Herdr names fail before filesystem or container access when too long", () 
 test("bare invocation prints help without creating a sandbox", () => {
   const output = execFileSync(
     process.execPath,
-    [join(ROOT, "scripts", "sandbox.ts")],
+    [join(ROOT, "packages/cli/src/sandbox.ts")],
     {
       env: { ...process.env, PATH: "" },
       encoding: "utf8",
@@ -722,7 +850,7 @@ test("--skill reads the bundled guidance outside a checkout without host tools",
   fixture((root) => {
     const output = execFileSync(
       process.execPath,
-      [join(ROOT, "scripts", "sandbox.ts"), "--skill"],
+      [join(ROOT, "packages/cli/src/sandbox.ts"), "--skill"],
       {
         cwd: root,
         env: { ...process.env, PATH: "" },
@@ -792,7 +920,7 @@ test("prompts require an explicit agent and remain literal", () => {
     () => parseInvocation(["run", "--name", "test", "--prompt", "Fix tests"]),
     /requires --agent/,
   );
-  for (const agent of ["codex", "opencode", "claude"]) {
+  for (const agent of ["codex", "opencode", "claude", "agy"]) {
     const prompt = "--literal; $(not-a-shell-command)";
     const parsed = parseInvocation([
       "run",
@@ -808,11 +936,30 @@ test("prompts require an explicit agent and remain literal", () => {
       assert.ok(parsed.argv.includes(`sqlite_home="${CODEX_SQLITE_HOME}"`));
       assert.ok(parsed.argv.includes("check_for_update_on_startup=false"));
     }
-    assert.ok(
-      parsed.argv.includes(prompt) ||
-        parsed.argv.includes("--prompt=" + prompt),
-    );
+    if (agent === "agy")
+      assert.deepEqual(parsed.argv, [
+        "agy",
+        "--dangerously-skip-permissions",
+        `--prompt-interactive=${prompt}`,
+      ]);
+    else
+      assert.ok(
+        parsed.argv.includes(prompt) ||
+          parsed.argv.includes("--prompt=" + prompt),
+      );
   }
+});
+
+test("Antigravity login copying requires a new Antigravity sandbox", () => {
+  for (const args of [
+    ["run", "--agent", "codex"],
+    ["shell", "--agent", "agy"],
+    ["start", "--agent", "agy"],
+  ])
+    assert.throws(
+      () => parseInvocation([...args, "--name", "sample", "--copy-agy-auth"]),
+      /requires run --agent agy/,
+    );
 });
 
 test("--exec preserves command arguments and separates launcher flags", () => {
@@ -870,6 +1017,7 @@ test("CLI selections launch the requested executable without implicit host-state
     ["codex", "codex", "codex"],
     ["claude", "claude", "claude"],
     ["opencode", "opencode", "opencode"],
+    ["agy", "agy", "agy"],
   ] as const)
     fixture((root) => {
       const runtime = fakeRuntime(root);
@@ -879,6 +1027,7 @@ test("CLI selections launch the requested executable without implicit host-state
         codex,
         skills,
         join(root, ".claude"),
+        join(root, ".gemini", "antigravity-cli"),
         join(root, ".config", "opencode"),
         join(root, ".local", "share", "opencode"),
       ])
@@ -889,7 +1038,7 @@ test("CLI selections launch the requested executable without implicit host-state
       execFileSync(
         process.execPath,
         [
-          join(ROOT, "scripts", "sandbox.ts"),
+          join(ROOT, "packages/cli/src/sandbox.ts"),
           "run",
           "--name",
           "agent-test",
@@ -918,6 +1067,11 @@ test("CLI selections launch the requested executable without implicit host-state
         executable,
         `${selection ?? "default"} must launch ${executable}`,
       );
+      if (selection === "agy")
+        assert.deepEqual(workload.slice(workload.indexOf("--") + 1), [
+          "agy",
+          "--dangerously-skip-permissions",
+        ]);
     });
 });
 

@@ -4,7 +4,7 @@ import {
   lockedPackages,
   parseApkDatabase,
   verifyPackageInventory,
-} from "../image/packages.ts";
+} from "../packages/cli/image/packages.ts";
 
 test("native apko lock inventories select the requested architecture", () => {
   const lock = {

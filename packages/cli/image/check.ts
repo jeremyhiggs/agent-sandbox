@@ -61,12 +61,18 @@ for (const agent of AGENTS) {
           ]
         : agent === "opencode"
           ? ["--standalone"]
-          : [];
-    const help = execFileSync(agent, [...flags, "--help"], {
+          : agent === "agy"
+            ? ["--dangerously-skip-permissions"]
+            : [];
+    const result = spawnSync(agent, [...flags, "--help"], {
       encoding: "utf8",
     });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 0, result.stderr);
+    const help = result.stdout + result.stderr;
     assert.ok(help.length > 0);
     if (agent === "opencode") assert.ok(help.includes("--prompt"));
+    if (agent === "agy") assert.ok(help.includes("--prompt-interactive"));
   } else
     assert.notEqual(
       spawnSync("sh", ["-c", 'command -v "$1"', "check", agent]).status,

@@ -7,29 +7,33 @@ describe current test coverage, not a record of a fresh passing run. Follow
 - [Source checks](#checks)
 - [Image checks](#image-checks)
 - [Launcher checks](#lifecycle-mounts-and-terminals)
-- [Optional live tests](#optional-live-tests)
+- [Local integration smoke tests](#local-integration-smoke-tests)
+- [Palette screenshots](#palette-screenshots)
 - [Reports and limits](#reports-and-scan-coverage)
 - [CI coverage](#ci-coverage)
 
 ## Checks
 
 Use the pinned tools and frozen dependencies. If installation is missing or
-dependencies changed, run `mise install --locked` and `mise run setup` first.
+dependencies changed, run `mise install` and `mise run setup` first.
 Normal verification must not refresh locks.
 
 ```sh
-mise run check
-mise run audit
+mise run check ::: audit
 ```
 
-`check` covers formatting, lint, TypeScript, unit tests, lock consistency and the
-live Chrome advisory audit. Chrome fails on published Medium or higher fixes
+`check` covers formatting, lint, type checks, unit tests, lock consistency and
+the live Chrome advisory audit. Chrome fails on published Medium or higher fixes
 in a newer Linux stable release. The audit requires network access. `audit`
 checks root and profile pnpm graphs, mise tools against OSV, repository Trivy
-findings and Chrome advisories.
+findings and Chrome advisories. Running both tasks together runs the shared
+Chrome advisory check once.
 
 Use `mise run fmt` to apply formatting and `mise run lint` to check it and run
-the linters. CI runs these checks through `mise run check`.
+the linters. Run `mise run typecheck` from the source checkout to check
+TypeScript and, on macOS, the Swift screenshot helper with the macOS SDK.
+Linux checks TypeScript. `lint` includes `typecheck`, so both are part of
+`mise run check`.
 
 | Files                                            | Formatter | Linter               |
 | ------------------------------------------------ | --------- | -------------------- |
@@ -57,26 +61,21 @@ Other publication checks remain defined in [AGENTS.md](../AGENTS.md).
 
 ## Image checks
 
-Guest launches and launcher smoke tests use Apple Container. Docker is also
-supported for image checks and CI. Use Docker when available for the CI-equivalent
-pre-push checks; otherwise use the Apple variants.
+Run `mise run check:image` to verify images with Apple Container, the runtime
+used by the launcher and its smoke tests. Linux CI uses Docker. Run
+`mise run check:image docker` to reproduce the CI image checks locally.
 
-Run the chosen column in order:
+The task checks the build context, builds `base`, `codex`, `opencode`, `claude`,
+and `agy`, then runs the runtime checks and scans. It still scans if a runtime
+check fails. Report the architecture you tested. The two runtimes have separate
+image stores.
 
-| Step                 | Apple Container          | Docker                      |
-| -------------------- | ------------------------ | --------------------------- |
-| Verify context       | `mise run smoke:context` | `mise run smoke:context:ci` |
-| Build all profiles   | `mise run build`         | `mise run build:ci`         |
-| Check runtime        | `mise run check:image`   | `mise run check:image:ci`   |
-| Scan vulnerabilities | `mise run scan`          | `mise run scan:ci`          |
-
-Check runtime availability before reporting a command unavailable. Build before
-checking or scanning, and cover `base`, `codex`, `opencode` and `claude`.
-An arm64 run does not verify amd64; report the architecture actually tested.
+Use `mise run check:image:runtime` for runtime checks against existing Apple
+Container images. Use `mise run check:image:runtime:ci` for Docker images.
 
 Use `mise run scan:json` for the focused Apple base-image scan through the JSON
 CLI path. It runs the same policy gate, keeps native reports, and sends scanner
-diagnostics to stderr. It does not replace the four-profile scan above.
+diagnostics to stderr. It does not replace the scan of every profile above.
 
 ### Images and reproducibility
 
@@ -91,7 +90,7 @@ close the browser. See [reproducibility](reproducibility.md) for locks and hashe
 
 ## Lifecycle, mounts, and terminals
 
-After building the base image, `mise run smoke:nested` verifies a rootless
+After building the base image, `mise run test:nested` verifies a rootless
 Podman build, a standalone container and a two-service Compose stack in a
 disposable Apple guest. It builds from a shared linked worktree and tests inner
 read/write and read-only bind mounts alongside synthetic Codex auth and skills
@@ -105,16 +104,12 @@ image store and do not prepare these launcher tests.
 For launcher, mounts, persistence, terminal or hc integration changes:
 
 ```sh
-mise run smoke
+mise run test:smoke:cli
 ```
 
-For installer/shim changes, test a disposable installation and its installed CLI.
-The normal installed-launcher check is:
-
-```sh
-mise run install
-mise run smoke:cli
-```
+For installer/shim changes, run `mise run test:install`. It installs the current
+checkout into temporary directories, runs the CLI lifecycle smoke against that
+exact executable, and removes the installation afterward.
 
 The harness uses a disposable linked worktree, fake credentials and scratch hc
 configuration in a separate session. It preserves the normal host core and
@@ -144,17 +139,67 @@ working provider login, subscription access or token refresh. Apple's internal
 auth-parent export and refresh limits remain in effect; see
 [authentication boundaries and recovery](sharing.md#codex-read-only-authentication).
 
-## Optional live tests
+## Local integration smoke tests
+
+Run `mise run test:smoke` to run the CLI, Herdr, and Rex smoke tests in order.
+The suite needs an Apple silicon Mac with Git, Apple Container, and locally built
+images. Build them from the revision you are testing with `mise run build`.
+The focused Herdr and Rex checks need only `agent-sandbox:base`. They start the
+Apple Container service if needed and check prerequisites before creating a
+sandbox.
 
 ### Herdr app
 
-With Herdr already open, run `mise run smoke:herdr`. It checks two terminals in a
-sandbox's existing app space/tab without changing the selected session, then
-removes its own guest and registration. It uses no agent login.
+Install `Herdr.app` in `/Applications` and put `hc` on `PATH`. From a logged-in
+macOS desktop session, run `mise run test:smoke:herdr`. It starts a hidden Herdr
+instance with its own app profile and Core socket. It checks that two sandbox
+terminals join the same space and tab while a fixture tab stays selected. It then
+cleans up the sandbox and test instance. It uses no agent login.
+
+### Rex
+
+With Rex or Rex Beta installed, or `rex` on `PATH`, run `mise run test:smoke:rex`. It
+starts its own Rex server on a temporary Unix socket and can run without the
+Rex app open. The test mounts a fixture checkout, sends
+input to a real sandbox through Rex and checks the reply. It verifies that a
+second pane and a restart reuse the session, then checks that deleting the
+sandbox closes the session. It uses no agent login.
+
+## Palette screenshots
+
+Run these on an Apple silicon Mac with the base image built. They capture the
+checkout choices and the create, stop, and restart confirmations. Each run uses
+a temporary Git checkout and verifies the container state before capturing
+lifecycle confirmations. The commands never request a model login.
+
+For Herdr, run `mise run screenshots:herdr`. It launches an isolated app and
+core, drives the palette views through fixture commands, and uses Herdr's
+built-in window capture. It saves the PNGs under
+`.artifacts/screenshots/herdr/`.
+
+For Rex, use a clean macOS test login with one Rex window attached to a
+dedicated local test server. Install the [Agent Sandbox palette](usage.md#configure-rex)
+from the checkout under test and enable Rex Remote Control on that client.
+Set `REX_SERVER` to the test server's Unix socket endpoint so `rex client ls`
+and the capture command use the same server. Grant Screen Recording and
+Accessibility to the terminal that runs the test. Get the desktop client ID
+from `rex client ls`, then run:
+
+```sh
+mise run screenshots:rex -- --client CLIENT_ID
+```
+
+Bring the Rex test window to the front during Swift compilation and leave it
+there. Hide the Rex sidebar so the fixture sandbox name appears only once in
+the picker. If more than one Rex window is open, pass `--window WINDOW_ID`;
+the command lists available IDs when it cannot select a unique window. It
+captures the selected window and its popovers under
+`.artifacts/screenshots/rex/`. Use English in both apps for the named UI
+checkpoints.
 
 ### Codex lifecycle
 
-`mise run smoke:codex` uses real subscription requests and is opt-in, outside
+`mise run test:codex:live` uses real subscription requests and is opt-in, outside
 routine pre-push checks and CI. It requires:
 
 - An existing file-backed host ChatGPT login and installed shared agent skills.
@@ -181,7 +226,7 @@ Their version and guest-local state tests do not prove authenticated operation.
 
 Keep reports under ignored `.artifacts/`:
 
-- `vulnerabilities-{container,docker}-agent-sandbox-{base,codex,opencode,claude}-UUID.json`
+- `vulnerabilities-{container,docker}-agent-sandbox-{base,codex,opencode,claude,agy}-UUID.json`
 - `vulnerabilities-repo-UUID.json`
 - `vulnerabilities-*.trivy.json` for the scanner version, effective cache and
   database metadata observed after each successful scan, including scans whose
@@ -233,8 +278,8 @@ Use an isolated Trivy cache if another scan holds its lock; do not disable scans
 ## CI coverage
 
 CI configures source and context checks, separate pnpm, OSV, Trivy and Chrome audits,
-and four-profile Docker builds, runtime checks and Trivy scans on native Linux
-amd64 and arm64 runners. It uploads vulnerability reports and OS SBOMs.
+and Docker builds, runtime checks and Trivy scans for every profile on native
+Linux amd64 and arm64 runners. It uploads vulnerability reports and OS SBOMs.
 Runtime checks and scans require a successful build. A runtime-check failure
 still allows scanning that built image, while keeping the job failed.
 
@@ -243,6 +288,16 @@ Triggers are push, pull request, manual dispatch and daily at **00:00 UTC**
 does not prove that a run passed. There are no automated dependency-update PRs.
 
 ## Releases
+
+Before merging a version bump to `main`, run the CLI, Herdr, and Rex smoke tests
+on an Apple silicon Mac from the release candidate and confirm they pass.
+
+```sh
+mise run test:smoke
+```
+
+This is a local release requirement. The Linux CI jobs cover the source, audits,
+and images.
 
 To request a release, increase the stable version in `package.json` and add a
 matching `## VERSION` section with notes in `CHANGELOG.md`. The release job runs

@@ -30,7 +30,8 @@ type SingleRelease = Artifact & { version: string };
 const locks = JSON.parse(
   readFileSync(join(import.meta.dirname, "artifacts.json"), "utf8"),
 ) as {
-  pnpm: SingleRelease;
+  agy: Release;
+  pnpm: Release;
   hc: Release;
   passt: Release;
   "podman-compose": SingleRelease;
@@ -63,7 +64,7 @@ async function withVerifiedArchive(
 }
 
 async function install(
-  tool: "pnpm" | "hc",
+  tool: "pnpm" | "hc" | "agy",
   destination: string,
   members: string[],
 ) {
@@ -73,14 +74,26 @@ async function install(
     process.env[tool.toUpperCase() + "_VERSION"],
     tool + " artifact lock differs from mise pin",
   );
-  const artifact = tool === "pnpm" ? locks.pnpm : locks.hc[arch];
+  const artifact = release[arch];
   await withVerifiedArchive(tool, artifact, ".tar.gz", (archive) => {
     mkdirSync(destination, { recursive: true });
     run("tar", ["-xzf", archive, "-C", destination, ...members]);
   });
 }
-await install("pnpm", "/opt/pnpm", ["--strip-components=1"]);
-symlinkSync("/opt/pnpm/bin/pnpm.cjs", "/usr/local/bin/pnpm");
+if (process.argv[2] === "agy") {
+  await install("agy", "/opt/agy", ["antigravity"]);
+  symlinkSync("/opt/agy/antigravity", "/usr/local/bin/agy");
+  const actual = execFileSync("agy", ["--version"], { encoding: "utf8" });
+  assert.ok(
+    actual.includes(locks.agy.version),
+    `Unexpected agy version: ${actual}`,
+  );
+  console.log(actual.trim());
+  process.exit(0);
+}
+
+await install("pnpm", "/opt/pnpm", []);
+symlinkSync("/opt/pnpm/pnpm", "/usr/local/bin/pnpm");
 const manifest = JSON.parse(
   readFileSync("/opt/tools/base/package.json", "utf8"),
 ) as { dependencies: Record<string, string> };

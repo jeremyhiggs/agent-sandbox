@@ -1,6 +1,6 @@
 # Base image
 
-Agent sandbox uses Wolfi Linux for all four images. Use mise for language tools
+Agent sandbox uses Wolfi Linux for every image. Use mise for language tools
 and APK for system libraries, compilers and headers. This guide covers dependency
 setup and compatibility limits; see [reproducibility](reproducibility.md) for
 image locks and [verification](verification.md) for checks.
@@ -9,7 +9,7 @@ image locks and [verification](verification.md) for checks.
 
 Wolfi provides a glibc-based environment for the bundled Linux agent CLIs and
 browser. Its packages are assembled with apko and pinned by architecture in
-`image/apko.lock.json`. The image checks enforce the package inventory, tool
+`packages/cli/image/apko.lock.json`. The image checks enforce the package inventory, tool
 versions and the OpenSSH minimum version.
 
 Glibc helps with common prebuilt Linux tools, but does not guarantee compatibility

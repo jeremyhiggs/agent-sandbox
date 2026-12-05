@@ -1,0 +1,5 @@
+{
+  "name": "@agent-sandbox/cli",
+  "private": true,
+  "type": "module"
+}

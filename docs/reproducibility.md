@@ -7,16 +7,16 @@ them deliberately; launching a sandbox does not update them. This guide covers
 
 ## What is locked
 
-| Input                                   | Lock source                                         | Verification                                        |
-| --------------------------------------- | --------------------------------------------------- | --------------------------------------------------- |
-| Wolfi packages and dependencies         | `image/apko.yaml`, `image/apko.lock.json`           | Recipe agreement and exact packages for arm64/amd64 |
-| Host tools, including apko and Trivy    | `mise.toml`, `mise.lock`, `.mise/locks/`            | SHA-256 native artifacts and SHA-512 npm graphs     |
-| Image mise binary                       | OCI digest in `mise.toml`                           | Specified image content                             |
-| pnpm and hc archives                    | `image/artifacts.json`                              | SHA-256 before extraction                           |
-| pasta, Podman Compose and python-dotenv | `image/artifacts.json`                              | SHA-256 before extraction                           |
-| Agent CLIs and agent-browser            | `image/tools/PROFILE/{package.json,pnpm-lock.yaml}` | Frozen pnpm install with lifecycle scripts disabled |
-| Chrome                                  | Version and both architecture hashes in `mise.toml` | Archive SHA-256                                     |
-| Repository Node dependencies            | Root `pnpm-lock.yaml`                               | Frozen install                                      |
+| Input                                   | Lock source                                                         | Verification                                        |
+| --------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------- |
+| Wolfi packages and dependencies         | `packages/cli/image/apko.yaml`, `packages/cli/image/apko.lock.json` | Recipe agreement and exact packages for arm64/amd64 |
+| Host tools, including apko and Trivy    | `mise.toml`, `mise.lock`, `.mise/locks/`                            | SHA-256 native artifacts and SHA-512 npm graphs     |
+| Image mise binary                       | OCI digest in `mise.toml`                                           | Specified image content                             |
+| pnpm and hc archives                    | `packages/cli/image/artifacts.json`                                 | SHA-256 before extraction                           |
+| pasta, Podman Compose and python-dotenv | `packages/cli/image/artifacts.json`                                 | SHA-256 before extraction                           |
+| Agent CLIs and agent-browser            | `packages/cli/image/tools/PROFILE/{package.json,pnpm-lock.yaml}`    | Frozen pnpm install with lifecycle scripts disabled |
+| Chrome                                  | Version and both architecture hashes in `mise.toml`                 | Archive SHA-256                                     |
+| Repository Node dependencies            | Root `pnpm-lock.yaml`                                               | Frozen install                                      |
 
 `mise run lock:check` checks version agreement, architecture locks, archive
 metadata and frozen graphs. Apko also rejects a recipe that no longer matches
@@ -48,7 +48,7 @@ native runner.
 Apko writes an OCI layout in a private temporary directory and retains SPDX SBOMs
 under `.artifacts/apko/sbom/`. The build script atomically publishes its single
 OS layer as a digest-named gzip archive. Concurrent builds use separate work
-directories; a four-profile batch reuses one prepared archive.
+directories; a batch build reuses one prepared archive across profiles.
 
 The Dockerfile starts from `scratch`, adds that archive, copies the mise binary
 from its pinned OCI image, then installs pnpm, Chrome and the selected agent.
@@ -57,14 +57,14 @@ use the builder's bundled frontend.
 
 The build context allows only generated OS archives and declared image inputs.
 It excludes other `.artifacts/` files, checkout contents, user state and installed
-dependencies beneath `image/tools/`. Context and inventory checks are described
+dependencies beneath `packages/cli/image/tools/`. Context and inventory checks are described
 in [verification](verification.md). Packages installed later inside a sandbox
 are outside the image's exact inventory guarantee.
 
 ## Refresh the locks
 
 Run refresh commands only when intentionally changing dependencies. Normal
-installation uses `mise install --locked` and frozen project setup.
+installation uses `mise install` and frozen project setup.
 
 ### Host tools
 
@@ -73,16 +73,17 @@ sidecars, then review their diff:
 
 ```sh
 mise lock --upgrade --platform linux-x64,linux-arm64,macos-arm64
-mise install --locked
+mise install
 mise run fmt
 mise run lock:check
 ```
 
-Keep `[tool_config] locked = true` scoped to this project.
+Host Mise 2026.11.12 or later applies `[tool_config] locked = true` to the tools
+declared in this project. Global tools follow their own lock policy.
 
 ### OS packages
 
-Edit `image/apko.yaml`, keeping Node and gh versions consistent with `mise.toml`:
+Edit `packages/cli/image/apko.yaml`, keeping Node and gh versions consistent with `mise.toml`:
 
 ```sh
 mise run fmt
@@ -103,9 +104,13 @@ mise run lock:tools
 mise run lock:check
 ```
 
-`lock:tools` refreshes pnpm and hc archive metadata and the four pnpm graphs,
-checking hc archives against the vendor manifest. Update the pasta and Compose
-wheel pins in `image/artifacts.json` when refreshing those dependencies. For
+`lock:tools` refreshes the native Linux pnpm and hc archive pins and the four
+pnpm graphs. It verifies pnpm archives against GitHub release checksums and hc
+archives against the vendor manifest. To update `agy`, verify both
+versioned Linux archives against Google's platform manifest SHA-512 hashes,
+then store their URLs and SHA-256 hashes in `packages/cli/image/artifacts.json` and update
+`IMAGE_AGY_VERSION` in `mise.toml`. Update the pasta and Compose
+wheel pins in `packages/cli/image/artifacts.json` when refreshing those dependencies. For
 Chrome, update its version and both architecture hashes in `mise.toml`, then
 run `mise run audit:browser` and the image browser checks.
 The audit reports Google's published Linux stable security fixes. A newer release
@@ -131,7 +136,7 @@ Trivy exception in `.trivyignore.yaml` is:
 | Field    | Scope                                                                                      |
 | -------- | ------------------------------------------------------------------------------------------ |
 | Advisory | [CVE-2026-112366 / GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) |
-| Package  | `picomatch@4.0.7`, bundled in pnpm 11.28.12                                                |
+| Package  | `picomatch@4.0.7`, bundled in the image's pnpm 12.25.1                                     |
 | Path     | `opt/pnpm/dist/node_modules/picomatch/package.json`                                        |
 | Expiry   | 2026-12-18                                                                                 |
 

@@ -6,29 +6,41 @@ while choosing which host files it can access.
 
 No host checkout, credentials or skills are mounted by default. You can share a
 Git worktree, reuse a file-backed Codex login without another sign-in, and open
-the agent in its own Herdr space. Each sandbox keeps its tools and session state
+the agent in its own Herdr space or Rex session. Each sandbox keeps its tools and session state
 until you delete it.
 
-Version **0.2.0**. See the [changelog](CHANGELOG.md).
+Version **0.3.0**. See the [changelog](CHANGELOG.md).
+
+## Repository layout
+
+| Workspace               | Owns                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------- |
+| [CLI](packages/cli)     | The `agent-sandbox` command, standalone installer, sandbox images, and launcher checks |
+| [Herdr](packages/herdr) | The Herdr palette, host Core integration, and Herdr checks                             |
+| [Rex](packages/rex)     | The Rex palette, session integration, and Rex checks                                   |
+
+Run `mise` tasks from the repository root. The workspaces share the root
+release version and the standalone installation.
 
 ## Install
 
-You need an Apple silicon Mac supported by Apple's `container` runtime, Git and
-[mise](https://mise.jdx.dev). Herdr is optional.
+You need an Apple silicon Mac supported by Apple's `container` runtime, Git, and
+[mise](https://mise.jdx.dev) 2026.11.12 or later. Herdr and Rex are optional.
 
 ```sh
 git clone https://github.com/jeremyhiggs/agent-sandbox.git agent-sandbox
 cd agent-sandbox
 mise trust
-mise install --locked
+mise install
 mise run setup
 container system start
-mise run build
 mise run check
 mise run check:image
-mise run scan
 mise run install
 ```
+
+`mise install` enforces the committed `mise.lock` for this checkout through
+`[tool_config] locked = true`. Global tools follow their own lock policy.
 
 Keep `~/.local/bin` on your `PATH`. Installation copies the runtime to
 `~/.local/share/agent-sandbox`; the source checkout can then move or be removed.
@@ -36,6 +48,11 @@ Re-run `mise run install` after updating the source. Image builds use pinned
 versions, checksums and frozen dependency graphs; launching a sandbox does not
 refresh them. See [installation details](docs/usage.md#installation) and
 [reproducibility](docs/reproducibility.md).
+
+Use **Launch Agent Sandbox…**, **Start Agent Sandbox…**, and **Stop Agent Sandbox…**
+from the Rex or Herdr command palette. Launch lets you share a Git checkout by
+selecting the current project, entering a path, or searching a list of checkouts.
+See [palette setup and screenshots](docs/usage.md#command-palettes).
 
 ## Run an agent
 
@@ -56,9 +73,12 @@ flags:
 agent-sandbox run --name scratch --agent codex
 ```
 
-Use `--agent claude` or `--agent opencode` for the other agent images, or omit
-`--agent` for Bash. Claude and OpenCode require login inside the sandbox.
-All four images include mise, Node, pnpm, Git, Git LFS, GitHub CLI, hc,
+Use `--agent claude`, `--agent opencode`, or `--agent agy` for the other agent
+images, or omit `--agent` for Bash. You can also select **Antigravity** in
+either palette. It runs in YOLO mode, with an option to copy your host login.
+See [launching Google Antigravity](docs/usage.md#google-antigravity).
+
+Every image includes mise, Node, pnpm, Git, Git LFS, GitHub CLI, hc,
 agent-browser, Chrome, Podman and Podman Compose. New sandboxes can
 [run rootless containers inside the guest](docs/usage.md#nested-containers).
 Install project-specific dependencies inside the guest. See
@@ -133,8 +153,26 @@ agent-sandbox status --json
 ```
 
 JSON reserves stdout for command metadata and sends progress and workload output
-to stderr. Managed launches require explicit `--detach`; interactive `attach`
+to stderr. Managed hc launches require explicit `--detach`. Interactive `attach`
 returns a structured error in JSON mode. See [structured output](docs/usage.md#structured-output).
+
+## Open a Rex session
+
+With Rex running on the host, use `--rex` at creation to launch the sandbox in a
+dedicated Rex session and return its pane ID. `--rex` and `--herdr` are mutually
+exclusive.
+
+```sh
+pane=$(agent-sandbox run --name rex-worker --rex --agent codex \
+  --mount-git --mount-codex-auth --prompt 'Inspect the checkout and report readiness here')
+rex send -b "$pane" -- 'Run the focused tests and report the results'
+rex send-key -b "$pane" enter
+rex capture -b "$pane" --trim
+```
+
+Open the `rex-worker` session in the Rex app to use its panes interactively.
+See [Rex supervision](docs/usage.md#rex-supervision) for session lifecycle and
+JSON output.
 
 ## Reconnect, stop or delete
 
@@ -185,5 +223,6 @@ guest; their authenticated workflows have not been verified. See
 - [Base image](docs/base-image.md): Wolfi packages and compatibility limits.
 
 Run `agent-sandbox --help` for command options or `agent-sandbox --skill` for
-bundled agent guidance. For development, start with `mise run check` and
-`mise run audit`; follow [AGENTS.md](AGENTS.md) before committing or publishing.
+bundled agent guidance. Run `mise run check ::: audit` for source checks and
+audits, and `mise run test:smoke` for the CLI, Herdr, and Rex smoke tests on a
+Mac. Follow [AGENTS.md](AGENTS.md) before committing or publishing.
