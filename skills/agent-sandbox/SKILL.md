@@ -14,7 +14,7 @@ not need another sandbox inside it. Use `agent-sandbox --help` for flags.
 
 ## Recommended launches
 
-Launch directly from the supervising host hc terminal. Do not create another
+For Herdr, launch directly from the supervising host hc terminal. Do not create another
 host hc terminal merely to keep the launcher running: that terminal becomes
 the guest's parent, and the guest cannot send replies to the intended supervisor.
 
@@ -43,6 +43,15 @@ Recommend `--herdr` when the user wants a visible machine and space in Herdr.
 It uses the caller's hc core by default; `--hc-session default` explicitly
 selects the core normally shown by the app. Creation preserves the selected
 space. Without Herdr integration, no host hc installation is required.
+
+Use `--rex` at creation when the user wants a Rex session. It is mutually
+exclusive with Herdr settings. The launcher returns the Rex pane's block ID
+immediately. For a Codex worker, use `--rex --agent codex --prompt 'TASK'` and
+instruct the worker to print its progress and final report in its terminal.
+From the host, use `rex send -b BLOCK -- 'MESSAGE'` and
+`rex send-key -b BLOCK enter` for follow-ups, and `rex capture -b BLOCK --trim`
+to read replies. Use `agent-sandbox terminals --name NAME --json` to recover
+the block IDs and Rex endpoint. `shell` and `start` reuse the Rex session.
 
 For machine-readable command results, add `--json` before `--exec`. Stdout then
 contains one `{command, ok, exit_code, data}` object; progress and foreground
@@ -135,12 +144,12 @@ mounted. Generic directory shares grant access to the explicit paths selected.
 
 For agent work, prefer launching with `--agent codex --prompt 'TASK'`. Put the
 task, constraints, host return address, and handoff requirements in that initial
-prompt, then communicate with the running guest agent through `hc send` and
-collect its reports through hc. Let the guest agent run the repository workflow.
+prompt. Use the messaging commands for the selected terminal manager.
+Let the guest agent run the repository workflow.
 Reserve host-issued commands for setup, lifecycle checks, and independent
 verification; do not replace the worker with a host-side command runner.
 
-Confirm the registered parent and receive an initial hc reply before starting
+For Herdr, confirm the registered parent and receive an initial hc reply before starting
 expensive work. Discover the parent from guest hc metadata and use its full
 machine-qualified address. Use `--herdr` at creation; later `shell` and `start`
 commands reuse the sandbox's saved integration settings.
@@ -178,7 +187,7 @@ continuity. Include the return address and handoff requirements in the initial
 prompt. Require a final report with results, decisions and reasons, changed
 files and commit IDs, test commands and results, and unfinished work.
 
-Before deletion, verify receipt through hc or the foreground terminal. Verify
+Before deletion, verify receipt through the selected terminal manager. Verify
 the reported files, commits, and tests independently. Save the verified handoff
 outside the sandbox; record lasting decisions in project documentation or a
 durable task handoff. A chat reply alone is not the durable record. Keep work

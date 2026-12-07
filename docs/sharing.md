@@ -70,18 +70,70 @@ credentials in the guest.
 ## Authentication limitations
 
 Selecting an agent starts its CLI; it does not transfer host authentication or
-provider environment variables.
+provider environment variables by default. Choose **Use existing host login**
+in either palette (off by default) or pass `--use-host-login` with
+`run --agent NAME`. Leave it off to sign in inside the sandbox instead.
 
-| Agent       | Login method                                                              |
-| ----------- | ------------------------------------------------------------------------- |
-| Codex       | Opt into the read-only auth-file mount below, or sign in inside the guest |
-| Claude Code | Run `claude auth login` in the guest; no host-auth preset or config copy  |
-| OpenCode    | Run `opencode auth login` in the guest; no host-auth preset               |
+| Agent       | Host login reuse                                                   | Why this method                                                              | Guest credential updates          |
+| ----------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------- | --------------------------------- |
+| Codex       | [Read-only auth-file mount](#codex-read-only-authentication)       | A standalone file is available; no other Codex state is shared               | Cannot save refreshed credentials |
+| Antigravity | [Private guest-local copy](#antigravity-login)                     | Host login may be in Keychain; the guest needs writable state                | Guest-local writes allowed        |
+| Claude Code | [Private setup-token file](#claude-code-and-opencode-login-files)  | Uses the supported dedicated token instead of exporting Keychain credentials | No automatic token renewal        |
+| OpenCode    | [Private credential export](#claude-code-and-opencode-login-files) | OpenCode v2 uses a writable database containing other state                  | Guest-local writes allowed        |
 
-Claude and OpenCode authenticated workflows and refresh remain unverified.
-Version checks and fake-state tests do not establish provider or subscription
-access. Generic directory sharing is not a supported login-transfer workflow.
-Guest-local logins persist across stop/start and are lost on deletion.
+Read-only mounts protect the host file from writes, not the credentials from
+being read and used by the guest. Copying or importing avoids mounting the host
+credential store but does not guarantee a separate authorization grant. A
+provider may rotate or revoke credentials, affecting both environments.
+For independent credentials, sign in inside the sandbox instead of reusing the
+host login. Guest-local logins persist across stop/start and are lost on deletion.
+
+Synthetic credentials have verified the Claude Code and OpenCode mechanisms
+against the actual pinned CLIs without network access. Real-account access and
+token renewal are not established by these tests. Generic directory sharing is
+not a supported login-transfer workflow.
+
+### Claude Code and OpenCode login files
+
+These two agents require a file you prepare explicitly. Store it outside any
+shared checkout or directory with permissions `0600`; the launcher rejects
+files inside shared locations and symlinks at the file itself. The palettes ask
+for its absolute path; they never ask you to paste a token. The CLI accepts the path with
+`--use-host-login --login-file PATH`.
+
+- Claude Code: use the provider's `claude setup-token` command and save the
+  resulting token, without other text, in a private file. The launcher uses
+  Claude Code's `CLAUDE_CODE_OAUTH_TOKEN` setting in the guest only. This is not
+  a copy of a Keychain login and does not renew the setup token automatically.
+- OpenCode: use the provider's `opencode auth export` command for the account
+  you want to reuse. The launcher imports the export with `opencode auth import`
+  inside the guest, without copying the host database or session history. The
+  database needs writable state for credential updates; mounting it read-only
+  would also expose unrelated data.
+
+Neither file is mounted. The guest may use the imported credentials, so only
+choose this option for accounts you intend to make available to that sandbox.
+Host credential files remain unchanged. Guest and host may still share a provider
+authorization grant. See the [OpenCode auth commands](https://opencode.ai/docs/cli/commands/#auth)
+and [Claude Code authentication documentation](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use).
+
+## Antigravity login
+
+To reuse your host Antigravity login, choose **Use existing host login**
+in either palette or pass `--use-host-login` (or `--copy-agy-auth`) when creating an
+`agy` sandbox.
+
+```sh
+agent-sandbox run --name antigravity --agent agy --copy-agy-auth
+```
+
+The launcher copies a file-backed Antigravity OAuth login from the selected host
+home. With the normal host home and no token file, it reads the Antigravity
+login item from macOS Keychain. macOS may prompt for access. The guest stores
+the login in a private file that Antigravity can update. Guest login changes
+stay in the guest. Stopping a persistent sandbox keeps its copy, and deleting
+the sandbox removes it. Leave the copy option off to sign in inside the guest
+instead.
 
 ## Codex read-only authentication
 

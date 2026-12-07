@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ROOT } from "../scripts/sandbox.ts";
+import { ROOT } from "../packages/cli/src/sandbox.ts";
 
 test("CI bootstrap never executes a download with a mismatched SHA-256", () => {
   const root = mkdtempSync(join(tmpdir(), "bootstrap-integrity-"));

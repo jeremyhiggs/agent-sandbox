@@ -1,12 +1,12 @@
 {
   "name": "agent-sandbox",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "devDependencies": {
     "@types/node": "24.19.2"
   },
-  "packageManager": "pnpm@11.28.12",
+  "packageManager": "pnpm@12.25.1",
   "engines": {
     "node": ">=24"
   }

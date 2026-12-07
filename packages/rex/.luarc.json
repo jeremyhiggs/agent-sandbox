@@ -1,0 +1,11 @@
+{
+  "diagnostics": {
+    "globals": ["rex"]
+  },
+  "runtime": {
+    "version": "Lua 5.1"
+  },
+  "workspace": {
+    "checkThirdParty": false
+  }
+}

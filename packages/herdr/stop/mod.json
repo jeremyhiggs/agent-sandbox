@@ -1,0 +1,13 @@
+{
+  "overlay": { "kind": "dialog", "width": 560 },
+  "palette": [
+    {
+      "args": { "name": "agent-sandbox-stop" },
+      "command": "mod.open",
+      "title": "Stop Agent Sandbox…",
+      "words": "sandbox container guest stop shutdown"
+    }
+  ],
+  "place": "none",
+  "title": "Stop Agent Sandbox"
+}

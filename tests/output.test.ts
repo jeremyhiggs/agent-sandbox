@@ -7,15 +7,18 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ROOT } from "../scripts/sandbox.ts";
+import { ROOT } from "../packages/cli/src/sandbox.ts";
 
-const cli = join(ROOT, "scripts", "sandbox.ts");
+const cli = join(ROOT, "packages/cli/src/sandbox.ts");
 
 function fixture(fn: (root: string, env: NodeJS.ProcessEnv) => void) {
   const root = mkdtempSync(join(tmpdir(), "sandbox-json-"));
@@ -27,22 +30,53 @@ const fs = require('node:fs'), cp = require('node:child_process');
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.JSON_TEST_LOG, JSON.stringify(args) + '\\n');
 const name = 'json-test';
-if (args[0] === 'inspect') console.log(JSON.stringify([{configuration:{id:name,labels:process.env.JSON_TEST_LABELS ? JSON.parse(process.env.JSON_TEST_LABELS) : {'dev.agent-container.managed':'true','dev.agent-container.herdr':'false','dev.agent-container.checkout':'/workspace'}}}]));
+if (args[0] === 'system') {
+  const state = process.env.JSON_TEST_SYSTEM_STATE;
+  if (args[1] === 'status' && state && !fs.existsSync(state)) process.exit(1);
+  if (args[1] === 'start' && process.env.JSON_TEST_SYSTEM_START_FAIL) {
+    console.error('Fixture could not register the Apple Container service');
+    process.exit(7);
+  }
+  if (args[1] === 'start' && state) fs.writeFileSync(state, 'running');
+}
+else if (args[0] === 'inspect') console.log(JSON.stringify([{configuration:{id:name,labels:process.env.JSON_TEST_LABELS ? JSON.parse(process.env.JSON_TEST_LABELS) : {'dev.agent-container.managed':'true','dev.agent-container.herdr':'false','dev.agent-container.checkout':'/workspace'}}}]));
 else if (args[0] === 'image' && args[1] === 'save') {
   fs.writeFileSync(args[args.indexOf('--output')+1], JSON.stringify({image:args.at(-1),context:process.env.DOCKER_CONTEXT,host:process.env.DOCKER_HOST}));
 }
 else if (args[0] === 'image' && args[1] === 'inspect') {
   if (process.env.JSON_TEST_INSPECT_EXIT) process.exit(Number(process.env.JSON_TEST_INSPECT_EXIT));
-  const images = {'fixture/requested:dev':'sha256:requested','agent-sandbox:base':'sha256:base','agent-sandbox:codex':'sha256:codex','agent-sandbox:opencode':'sha256:opencode','agent-sandbox:claude':'sha256:claude'};
+  if (args.at(-1) === process.env.JSON_TEST_MISSING_IMAGE && !fs.existsSync(process.env.JSON_TEST_BUILT_IMAGE)) {
+    console.error('Error: image not found: ' + args.at(-1));
+    process.exit(1);
+  }
+  const images = {'fixture/requested:dev':'sha256:requested','agent-sandbox:base':'sha256:base','agent-sandbox:codex':'sha256:codex','agent-sandbox:opencode':'sha256:opencode','agent-sandbox:claude':'sha256:claude','agent-sandbox:agy':'sha256:agy'};
   const digest = images[args.at(-1)];
   if (!digest) { console.error('Unexpected image reference: ' + args.at(-1)); process.exit(8); }
   console.log(digest + ' linux/arm64');
 }
-else if (args[0] === 'ls') console.log(JSON.stringify([{configuration:{id:name,labels:{'dev.agent-container.managed':'true'},private:'must not leak'},status:{state:'running'}},{configuration:{id:'legacy',labels:{'dev.codex-sandbox.managed':'true'}},status:{state:'stopped'}},{configuration:{id:'unrelated',labels:{}},status:{state:'running'}},{configuration:{id:'boolean-label',labels:{'dev.agent-container.managed':true}},status:{state:'running'}}]));
+else if (args[0] === 'build' && process.env.JSON_TEST_BUILT_IMAGE) {
+  fs.writeFileSync(process.env.JSON_TEST_BUILT_IMAGE, args[args.indexOf('--tag')+1]);
+  console.log('image build output');
+}
+else if (args[0] === 'ls') console.log(process.env.JSON_TEST_LIST ?? JSON.stringify([{configuration:{id:name,labels:{'dev.agent-container.managed':'true'},private:'must not leak'},status:{state:'running'}},{configuration:{id:'legacy',labels:{'dev.codex-sandbox.managed':'true'}},status:{state:'stopped'}},{configuration:{id:'unrelated',labels:{}},status:{state:'running'}},{configuration:{id:'boolean-label',labels:{'dev.agent-container.managed':true}},status:{state:'running'}}]));
 else if (args[0] === 'exec') {
   if (args[1] === '--user') process.exit(0);
   const at = args.indexOf(name), command = args.slice(at + 1);
-  if (command[0] === 'hc') {
+  if (args[1] === '-i' && command[3] === 'import-login') {
+    const credential = fs.readFileSync(0);
+    if (process.env.JSON_TEST_LOGIN_FAIL) {
+      process.stderr.write(credential);
+      process.exit(7);
+    }
+    fs.writeFileSync(process.env.JSON_TEST_LOGIN_GUEST, credential);
+  } else if (args[1] === '-i' && command[3] === 'copy-agy-auth') {
+    const credential = fs.readFileSync(0);
+    if (process.env.JSON_TEST_AGY_COPY_FAIL) {
+      process.stderr.write(credential);
+      process.exit(7);
+    }
+    fs.writeFileSync(process.env.JSON_TEST_AGY_GUEST, credential);
+  } else if (command[0] === 'hc') {
     if (command[1] === 'run') console.log(JSON.stringify({address:'t7'}));
     else if (command[1] === 'ls') console.log(JSON.stringify({terminals:[{address:'t7',name:'fixture'}],extra:'preserved'}));
   } else if (command[0] !== 'mkdir') {
@@ -94,6 +128,735 @@ function invoke(args: string[], env: NodeJS.ProcessEnv, input?: string) {
     encoding: "utf8",
   });
 }
+
+test("run builds its missing bundled profile and reuses the built image", () =>
+  fixture((root, env) => {
+    env.JSON_TEST_MISSING_IMAGE = "agent-sandbox:agy";
+    env.JSON_TEST_BUILT_IMAGE = join(root, "built-image");
+    writeFileSync(
+      join(root, "bin", "apko"),
+      `#!${process.execPath}
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const args = process.argv.slice(2), out = args.at(-1);
+fs.appendFileSync(process.env.JSON_TEST_LOG, JSON.stringify(['apko', ...args]) + '\\n');
+const digest = crypto.createHash('sha256').update(out).digest('hex');
+const blobs = path.join(out, 'blobs', 'sha256');
+fs.mkdirSync(blobs, { recursive: true });
+fs.writeFileSync(path.join(blobs, digest), out);
+fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({layers:[{digest:'sha256:'+digest,mediaType:'application/vnd.oci.image.layer.v1.tar+gzip'}]}));
+`,
+      { mode: 0o755 },
+    );
+    const calls = (): string[][] =>
+      readFileSync(env.JSON_TEST_LOG!, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    try {
+      const launch = () =>
+        invoke(
+          [
+            "run",
+            "--name",
+            "json-test",
+            "--agent",
+            "agy",
+            "--detach",
+            "--json",
+          ],
+          env,
+        );
+      const cold = launch();
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(JSON.parse(cold.stdout).data.name, "json-test");
+      assert.match(cold.stderr, /image build output/);
+      const warm = launch();
+      assert.equal(warm.status, 0, warm.stderr);
+      const custom = invoke(
+        [
+          "run",
+          "--name",
+          "json-test",
+          "--image",
+          "fixture/requested:dev",
+          "--detach",
+          "--json",
+        ],
+        env,
+      );
+      assert.equal(custom.status, 0, custom.stderr);
+      assert.deepEqual(
+        calls()
+          .filter(([command]) => ["image", "build", "run"].includes(command))
+          .map((args) => [
+            args[0],
+            args[0] === "build"
+              ? args[args.indexOf("--target") + 1]
+              : args.at(-1),
+          ]),
+        [
+          ["image", "agent-sandbox:agy"],
+          ["build", "agy"],
+          ["run", "agent-sandbox:agy"],
+          ["image", "agent-sandbox:agy"],
+          ["run", "agent-sandbox:agy"],
+          ["run", "fixture/requested:dev"],
+        ],
+      );
+      assert.equal(
+        readFileSync(env.JSON_TEST_BUILT_IMAGE!, "utf8"),
+        "agent-sandbox:agy",
+      );
+    } finally {
+      const apko = calls().find(([command]) => command === "apko");
+      const build = calls().find(([command]) => command === "build");
+      if (apko)
+        rmSync(apko[apko.indexOf("--sbom-path") + 1], {
+          recursive: true,
+          force: true,
+        });
+      const archive = build?.find((arg) => arg.startsWith("OS_ARCHIVE="));
+      if (archive)
+        rmSync(join(ROOT, archive.slice("OS_ARCHIVE=".length)), {
+          force: true,
+        });
+    }
+  }));
+
+test("Antigravity login is copied only when requested and never passed as a mount or argument", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const directory = join(home, ".gemini", "antigravity-cli");
+    const guest = join(home, "guest-token");
+    mkdirSync(directory, { recursive: true });
+    const credential = JSON.stringify({
+      auth_method: "consumer",
+      token: { access_token: "fake-agy-credential" },
+    });
+    writeFileSync(join(directory, "antigravity-oauth-token"), credential, {
+      mode: 0o600,
+    });
+    const args = [
+      "run",
+      "--agent",
+      "agy",
+      "--name",
+      "json-test",
+      "--home",
+      home,
+      "--detach",
+      "--json",
+    ];
+    env.JSON_TEST_AGY_GUEST = guest;
+    assert.equal(invoke(args, env).status, 0);
+    assert.throws(() => readFileSync(guest), { code: "ENOENT" });
+    const result = invoke([...args, "--use-host-login"], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(guest, "utf8"), credential);
+    const log = readFileSync(env.JSON_TEST_LOG!, "utf8");
+    assert.doesNotMatch(
+      log + result.stdout + result.stderr,
+      /fake-agy-credential/,
+    );
+    const calls = log
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[]);
+    const runs = calls.filter(([command]) => command === "run");
+    assert.ok(!runs[0].includes("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true"));
+    assert.ok(runs[1].includes("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true"));
+    assert.ok(!runs[1].includes("--volume"));
+    const copy = calls.findIndex((args) => args.includes("copy-agy-auth"));
+    assert.ok(copy > calls.indexOf(runs[1]));
+    assert.equal(
+      calls[copy].at(-1),
+      join(directory, "antigravity-oauth-token"),
+    );
+    assert.ok(
+      calls
+        .slice(copy + 1)
+        .some((args) => args[0] === "exec" && args.includes("agy")),
+    );
+  }));
+
+test("explicit login files are imported only for the selected agent without credential arguments or output", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const file = join(home, "login-file");
+    const guest = join(home, "guest-login");
+    env.JSON_TEST_LOGIN_GUEST = guest;
+    for (const [agent, credential, expected] of [
+      [
+        "claude",
+        "synthetic-setup-token",
+        '{"env":{"CLAUDE_CODE_OAUTH_TOKEN":"synthetic-setup-token"}}',
+      ],
+      [
+        "opencode",
+        '[{"credential":"synthetic-export"}]',
+        '[{"credential":"synthetic-export"}]',
+      ],
+    ]) {
+      writeFileSync(file, credential, { mode: 0o600 });
+      const args = [
+        "run",
+        "--agent",
+        agent,
+        "--name",
+        "json-test",
+        "--home",
+        home,
+        "--detach",
+        "--json",
+      ];
+      assert.equal(invoke(args, env).status, 0);
+      assert.throws(() => readFileSync(guest), { code: "ENOENT" });
+      const result = invoke(
+        [...args, "--use-host-login", "--login-file", file],
+        env,
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(readFileSync(guest, "utf8"), expected);
+      const log = readFileSync(env.JSON_TEST_LOG!, "utf8");
+      assert.doesNotMatch(
+        log + result.stdout + result.stderr,
+        /synthetic-(setup-token|export)/,
+      );
+      rmSync(guest);
+    }
+  }));
+
+test("login import failures delete the guest and redact the credential", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const file = join(home, "login-file");
+    writeFileSync(file, "synthetic-failure-token", { mode: 0o600 });
+    env.JSON_TEST_LOGIN_FAIL = "1";
+    const result = invoke(
+      [
+        "run",
+        "--agent",
+        "claude",
+        "--use-host-login",
+        "--login-file",
+        file,
+        "--name",
+        "json-test",
+        "--home",
+        home,
+        "--detach",
+        "--json",
+      ],
+      env,
+    );
+    assert.equal(result.status, 1);
+    assert.match(
+      JSON.parse(result.stdout).error.message,
+      /Could not import the claude login/,
+    );
+    assert.doesNotMatch(
+      result.stdout + result.stderr,
+      /synthetic-failure-token/,
+    );
+    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(calls.at(-1), ["delete", "--force", "json-test"]);
+  }));
+
+test("an insecure login file or overlapping login mount fails before guest creation", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const file = join(home, "login-file");
+    writeFileSync(file, "synthetic-token", { mode: 0o644 });
+    const args = [
+      "run",
+      "--agent",
+      "claude",
+      "--use-host-login",
+      "--login-file",
+      file,
+      "--name",
+      "json-test",
+      "--home",
+      home,
+      "--detach",
+      "--json",
+    ];
+    const insecure = invoke(args, env);
+    assert.equal(insecure.status, 1);
+    assert.match(
+      JSON.parse(insecure.stdout).error.message,
+      /private, regular file/,
+    );
+    chmodSync(file, 0o600);
+    writeFileSync(file, "[]");
+    const empty = invoke(
+      args.map((arg) => (arg === "claude" ? "opencode" : arg)),
+      env,
+    );
+    assert.equal(empty.status, 1);
+    assert.match(
+      JSON.parse(empty.stdout).error.message,
+      /private, regular file/,
+    );
+    writeFileSync(file, "synthetic-token");
+    const mapping = join(home, "share");
+    mkdirSync(mapping);
+    const overlap = invoke(
+      [...args, "--volume", `${mapping}:${join(home, ".claude")}:rw`],
+      env,
+    );
+    assert.equal(overlap.status, 1);
+    assert.match(
+      JSON.parse(overlap.stdout).error.message,
+      /Mounts cannot overlap/,
+    );
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
+
+test("an explicitly selected login file must be outside every shared host directory", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const shared = join(home, "shared");
+    mkdirSync(shared);
+    const file = join(shared, "login");
+    writeFileSync(file, "synthetic-token", { mode: 0o600 });
+    const result = invoke(
+      [
+        "run",
+        "--agent",
+        "claude",
+        "--use-host-login",
+        "--login-file",
+        file,
+        "--name",
+        "json-test",
+        "--home",
+        home,
+        "--detach",
+        "--json",
+        "--volume",
+        `${shared}:/reference:ro`,
+      ],
+      env,
+    );
+    assert.equal(result.status, 1);
+    assert.match(
+      JSON.parse(result.stdout).error.message,
+      /Login file cannot be inside a shared host directory/,
+    );
+    execFileSync("git", ["init", "-q", shared]);
+    const checkout = invoke(
+      [
+        "run",
+        "--agent",
+        "claude",
+        "--use-host-login",
+        "--login-file",
+        file,
+        "--name",
+        "json-test",
+        "--home",
+        home,
+        "--detach",
+        "--json",
+        "--mount-git",
+        shared,
+      ],
+      env,
+    );
+    assert.equal(checkout.status, 1);
+    assert.match(
+      JSON.parse(checkout.stdout).error.message,
+      /Login file cannot be inside a shared host directory/,
+    );
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
+
+test("explicit login paths resolve directory aliases but reject a symlinked file", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const directory = join(home, "credentials");
+    const alias = join(home, "alias");
+    mkdirSync(directory);
+    symlinkSync(directory, alias);
+    const file = join(directory, "login");
+    writeFileSync(file, "synthetic-token", { mode: 0o600 });
+    const symlink = join(directory, "linked-login");
+    symlinkSync(file, symlink);
+    env.JSON_TEST_LOGIN_GUEST = join(home, "guest-login");
+    const args = [
+      "run",
+      "--agent",
+      "claude",
+      "--use-host-login",
+      "--name",
+      "json-test",
+      "--home",
+      home,
+      "--detach",
+      "--json",
+    ];
+    const linked = invoke([...args, "--login-file", symlink], env);
+    assert.equal(linked.status, 1);
+    assert.match(
+      JSON.parse(linked.stdout).error.message,
+      /private, regular file/,
+    );
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+    const result = invoke([...args, "--login-file", join(alias, "login")], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      readFileSync(env.JSON_TEST_LOGIN_GUEST, "utf8"),
+      '{"env":{"CLAUDE_CODE_OAUTH_TOKEN":"synthetic-token"}}',
+    );
+  }));
+
+test("a failed Antigravity login copy cleans up the new sandbox without exposing the login", () =>
+  fixture((root, env) => {
+    const directory = join(root, ".gemini", "antigravity-cli");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, "antigravity-oauth-token"),
+      JSON.stringify({
+        auth_method: "consumer",
+        token: { access_token: "fake-copy-failure" },
+      }),
+    );
+    env.JSON_TEST_AGY_COPY_FAIL = "1";
+    const result = invoke(
+      [
+        "run",
+        "--agent",
+        "agy",
+        "--copy-agy-auth",
+        "--name",
+        "json-test",
+        "--home",
+        root,
+        "--detach",
+        "--json",
+      ],
+      env,
+    );
+    assert.equal(result.status, 1);
+    assert.match(
+      JSON.parse(result.stdout).error.message,
+      /Could not copy the Antigravity login/,
+    );
+    assert.doesNotMatch(result.stdout + result.stderr, /fake-copy-failure/);
+    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[]);
+    assert.deepEqual(calls.at(-1), ["delete", "--force", "json-test"]);
+    assert.ok(
+      !calls.some((args) => args[0] === "exec" && args.includes("agy")),
+    );
+  }));
+
+test("Antigravity login copying rejects symlinked tokens and mounts that overlap guest or host login state", () =>
+  fixture((root, env) => {
+    const directory = join(root, ".gemini", "antigravity-cli");
+    const path = join(directory, "antigravity-oauth-token");
+    mkdirSync(directory, { recursive: true });
+    const token = join(root, "standalone-token");
+    writeFileSync(
+      token,
+      JSON.stringify({
+        auth_method: "consumer",
+        token: { access_token: "fake-agy-credential" },
+      }),
+    );
+    const args = [
+      "run",
+      "--agent",
+      "agy",
+      "--copy-agy-auth",
+      "--name",
+      "json-test",
+      "--home",
+      root,
+      "--detach",
+      "--json",
+    ];
+    symlinkSync(token, path);
+    const alias = invoke(args, env);
+    assert.equal(alias.status, 1);
+    assert.match(
+      JSON.parse(alias.stdout).error.message,
+      /regular local token file/,
+    );
+    rmSync(path);
+    copyFileSync(token, path);
+    const share = join(root, "share");
+    mkdirSync(share);
+    for (const volume of [
+      `${directory}:/shared:ro`,
+      `${share}:${realpathSync(directory)}:rw`,
+    ]) {
+      const result = invoke([...args, "--volume", volume], env);
+      assert.equal(result.status, 1);
+      assert.match(
+        JSON.parse(result.stdout).error.message,
+        /Mounts cannot overlap Antigravity state/,
+      );
+    }
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
+
+test("run and start boot a stopped Apple Container service and reuse a running one", () => {
+  for (const command of ["run", "start"]) {
+    fixture((root, env) => {
+      env.JSON_TEST_SYSTEM_STATE = join(root, "container-service");
+      const launch = (subcommand: string) =>
+        invoke([subcommand, "--name", "json-test", "--detach", "--json"], env);
+      assert.equal(launch(command).status, 0);
+      assert.equal(launch(command === "run" ? "start" : "run").status, 0);
+      const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as string[]);
+      assert.deepEqual(calls.slice(0, 2), [
+        ["system", "status"],
+        ["system", "start", "--disable-kernel-install"],
+      ]);
+      assert.equal(
+        calls.filter(
+          ([group, action]) => group === "system" && action === "start",
+        ).length,
+        1,
+      );
+      assert.equal(
+        calls.filter(
+          ([group, action]) => group === "system" && action === "status",
+        ).length,
+        2,
+      );
+    });
+  }
+});
+
+test("service startup failure reports the runtime diagnostic and never starts the guest", () =>
+  fixture((root, env) => {
+    env.JSON_TEST_SYSTEM_STATE = join(root, "container-service");
+    env.JSON_TEST_SYSTEM_START_FAIL = "1";
+    const result = invoke(
+      ["run", "--name", "json-test", "--detach", "--json"],
+      env,
+    );
+    assert.equal(result.status, 7);
+    assert.match(
+      JSON.parse(result.stdout).error.message,
+      /Fixture could not register the Apple Container service/,
+    );
+    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8").trim().split("\n");
+    assert.ok(calls.every((line) => JSON.parse(line)[0] === "system"));
+  }));
+
+test("palette management lists only managed sandboxes belonging to the selected integration", () =>
+  fixture((root, env) => {
+    env.JSON_TEST_SYSTEM_STATE = join(root, "container-service");
+    const managed = { "dev.agent-container.managed": "true" };
+    const rex = { "dev.agent-container.rex-session": "session:example" };
+    const entry = (id: string, state: string, labels: object) => ({
+      configuration: { id, labels },
+      status: { state },
+    });
+    env.JSON_TEST_LIST = JSON.stringify([
+      entry("running-rex", "running", { ...managed, ...rex }),
+      entry("stopped-rex", "stopped", { ...managed, ...rex }),
+      entry("stopped-herdr", "stopped", {
+        ...managed,
+        "dev.agent-container.herdr": "true",
+      }),
+      entry("plain", "running", managed),
+      entry("unmanaged", "running", rex),
+    ]);
+    const list = (mode: string) => {
+      const result = invoke(["palette-sandboxes", mode, "--json"], env);
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout).data.sandboxes;
+    };
+    assert.deepEqual(list("--rex"), [
+      { name: "running-rex", state: "running" },
+      { name: "stopped-rex", state: "stopped" },
+    ]);
+    assert.deepEqual(list("--herdr"), [
+      { name: "stopped-herdr", state: "stopped" },
+    ]);
+    assert.equal(readFileSync(env.JSON_TEST_SYSTEM_STATE, "utf8"), "running");
+  }));
+
+test("palette context resolves an explicit checkout without starting a runtime", () =>
+  fixture((root, env) => {
+    const checkout = join(root, "Palette Project");
+    const folder = join(checkout, "src");
+    mkdirSync(folder, { recursive: true });
+    execFileSync("git", ["init", "-q", checkout]);
+    const data = (options: string[] = []) => {
+      const response = invoke(["palette-context", "--json", ...options], env);
+      assert.equal(response.status, 0, response.stderr);
+      return JSON.parse(response.stdout).data;
+    };
+    const context = data([`--mount-git=${folder}`]);
+    assert.equal(context.checkout, realpathSync(checkout));
+    assert.match(context.name, /^palette-project-[0-9a-f]{8}$/);
+    assert.deepEqual(
+      context.programs.map((entry: { id: string }) => entry.id),
+      ["shell", "codex", "opencode", "claude", "agy"],
+    );
+    assert.equal(data().checkout, null);
+    assert.equal(data([`--mount-git=${join(root, "missing")}`]).checkout, null);
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
+
+test("palette checkout discovery finds home projects and linked worktrees", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const main = join(home, "Projects", "api");
+    const linked = join(home, "Worktrees", "api-feature");
+    mkdirSync(join(home, "Projects"));
+    mkdirSync(join(home, "Worktrees"));
+    execFileSync("git", ["init", "-q", main]);
+    execFileSync("git", [
+      "-C",
+      main,
+      "worktree",
+      "add",
+      "--orphan",
+      "-qb",
+      "feature",
+      linked,
+    ]);
+
+    for (const name of [
+      ".hidden/repo",
+      "Projects/node_modules/repo",
+      "Library/repo",
+      "Projects/api/nested",
+    ]) {
+      const folder = join(home, name);
+      mkdirSync(folder, { recursive: true });
+      execFileSync("git", ["init", "-q", folder]);
+    }
+    const bare = join(home, "Projects", "bare.git");
+    execFileSync("git", ["init", "-q", "--bare", bare]);
+    const stale = join(home, "Projects", "stale");
+    mkdirSync(stale);
+    writeFileSync(join(stale, ".git"), "gitdir: /missing/gitdir\n");
+    symlinkSync(main, join(home, "checkout-alias"));
+
+    const result = invoke(["palette-checkouts", "--json"], {
+      ...env,
+      HOME: home,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).data, {
+      root: home,
+      checkouts: [
+        { title: "Projects/api", path: main },
+        { title: "Projects/api/nested", path: join(main, "nested") },
+        { title: "Worktrees/api-feature", path: linked },
+      ],
+    });
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
+
+test("palette checkout discovery limits results to the selected search folder", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const searchFolder = join(home, "Selected folder");
+    const checkout = join(searchFolder, "example");
+    mkdirSync(searchFolder);
+    execFileSync("git", ["init", "-q", checkout]);
+    execFileSync("git", ["init", "-q", join(home, "outside")]);
+    const list = (folder: string) =>
+      invoke(["palette-checkouts", "--project-root", folder, "--json"], {
+        ...env,
+        HOME: home,
+      });
+    const result = list(searchFolder);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).data, {
+      root: searchFolder,
+      checkouts: [{ title: "example", path: checkout }],
+    });
+    const missing = list(join(home, "missing"));
+    assert.equal(missing.status, 1);
+    assert.match(
+      JSON.parse(missing.stdout).error.message,
+      /checkout search folder/,
+    );
+  }));
+
+test("palette checkout discovery skips invalid repositories and still visits their children", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const broken = join(home, "broken");
+    const nested = join(broken, "nested");
+    const bare = join(home, "bare");
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(broken, ".git"), "invalid gitfile\n");
+    execFileSync("git", ["init", "-q", nested]);
+    execFileSync("git", ["init", "-q", "--bare", join(bare, ".git")]);
+
+    const result = invoke(["palette-checkouts", "--json"], {
+      ...env,
+      HOME: home,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    assert.deepEqual(JSON.parse(result.stdout).data.checkouts, [
+      { path: nested, title: "broken/nested" },
+    ]);
+  }));
+
+test("palette checkout discovery separates independent nested repos from both Git submodule layouts", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const parent = join(home, "superproject");
+    const independent = join(parent, "nested");
+    execFileSync("git", ["init", "-q", "--object-format=sha1", parent]);
+    execFileSync("git", ["init", "-q", independent]);
+
+    for (const name of ["embedded", "legacy"]) {
+      const path = `modules/${name}`;
+      execFileSync("git", ["init", "-q", join(parent, path)]);
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", parent, ...args], { stdio: "pipe" });
+      git("config", "-f", ".gitmodules", `submodule.${name}.path`, path);
+      git(
+        "config",
+        "-f",
+        ".gitmodules",
+        `submodule.${name}.url`,
+        `./${name}.git`,
+      );
+      git(
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        `160000,0123456789012345678901234567890123456789,${path}`,
+      );
+      if (name === "embedded") git("submodule", "absorbgitdirs", "--", path);
+    }
+    assert.ok(statSync(join(parent, "modules/embedded/.git")).isFile());
+    assert.ok(statSync(join(parent, "modules/legacy/.git")).isDirectory());
+
+    const result = invoke(["palette-checkouts", "--json"], {
+      ...env,
+      HOME: home,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).data.checkouts, [
+      { path: parent, title: "superproject" },
+      { path: independent, title: "superproject/nested" },
+    ]);
+  }));
 
 test("creation resolves host checkout identities and explicit overrides without writing Git config", () =>
   fixture((root, inherited) => {
@@ -646,10 +1409,12 @@ test("JSON scans preserve independent reports and export the selected Docker ima
 test("repository audit preserves a post-scan metadata command failure", () =>
   fixture((root, env) => {
     mkdirSync(join(root, "scripts"));
+    mkdirSync(join(root, "packages/cli/src"), { recursive: true });
     for (const file of [
       "scripts/security.ts",
       "scripts/browser-audit.ts",
-      "scripts/vulnerabilities.ts",
+      "packages/cli/src/vulnerabilities.ts",
+      "packages/cli/src/paths.ts",
       "scripts/process.ts",
       ".trivyignore.yaml",
     ])
@@ -684,19 +1449,21 @@ test("repository audit preserves a post-scan metadata command failure", () =>
 test("profile scans continue after findings and preserve execution-error precedence", () =>
   fixture((root, env) => {
     mkdirSync(join(root, "scripts"));
-    mkdirSync(join(root, "image"));
+    mkdirSync(join(root, "packages/cli/src"), { recursive: true });
+    mkdirSync(join(root, "packages/cli/image"));
     for (const file of [
-      "image/packages.ts",
-      "scripts/profiles.ts",
-      "scripts/build-os.ts",
-      "scripts/vulnerabilities.ts",
+      "packages/cli/image/packages.ts",
+      "packages/cli/src/profiles.ts",
+      "packages/cli/src/build-os.ts",
+      "packages/cli/src/paths.ts",
+      "packages/cli/src/vulnerabilities.ts",
       "scripts/process.ts",
       ".trivyignore.yaml",
     ])
       copyFileSync(join(ROOT, file), join(root, file));
     const result = spawnSync(
       process.execPath,
-      [join(root, "scripts/profiles.ts"), "scan", "docker"],
+      [join(root, "packages/cli/src/profiles.ts"), "scan", "docker"],
       {
         env: { ...env, JSON_TEST_FINDING: "yes", JSON_TEST_MIXED: "yes" },
         encoding: "utf8",
@@ -705,7 +1472,7 @@ test("profile scans continue after findings and preserve execution-error precede
     assert.equal(result.status, 7, result.stderr);
     assert.match(
       result.stderr,
-      /base \(exit 42\).*codex \(exit 7\).*opencode \(exit 42\).*claude \(exit 42\)/,
+      /base \(exit 42\).*codex \(exit 7\).*opencode \(exit 42\).*claude \(exit 42\).*agy \(exit 42\)/,
     );
     const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
       .trim()
@@ -713,15 +1480,21 @@ test("profile scans continue after findings and preserve execution-error precede
       .map((line) => JSON.parse(line) as string[]);
     assert.equal(
       calls.filter((args) => args[0] === "trivy" && args[1] === "image").length,
-      4,
+      5,
     );
     assert.deepEqual(
       calls
         .filter((args) => args[0] === "archive")
         .map((args) => (args[1] as unknown as { image: string }).image),
-      ["sha256:base", "sha256:codex", "sha256:opencode", "sha256:claude"],
+      [
+        "sha256:base",
+        "sha256:codex",
+        "sha256:opencode",
+        "sha256:claude",
+        "sha256:agy",
+      ],
     );
-    for (const profile of ["base", "codex", "opencode", "claude"])
+    for (const profile of ["base", "codex", "opencode", "claude", "agy"])
       assert.ok(
         readFileSync(
           join(

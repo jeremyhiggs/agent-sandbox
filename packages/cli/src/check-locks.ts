@@ -5,10 +5,11 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROFILE_PACKAGES, packagePins } from "../image/packages.ts";
 
-const root = join(import.meta.dirname, "..");
+import { CLI_DIR, ROOT } from "./paths.ts";
+
 const toml = (file: string) =>
   JSON.parse(
-    execFileSync("taplo", ["get", "-f", join(root, file), "-o", "json"], {
+    execFileSync("taplo", ["get", "-f", join(ROOT, file), "-o", "json"], {
       encoding: "utf8",
     }),
   );
@@ -31,7 +32,7 @@ for (const [name, pin] of Object.entries(config.tools)) {
   if (name.startsWith("npm:")) {
     assert.match(entry.aube.digest, /^sha256:[a-f0-9]{64}$/);
     assert.ok(entry.aube.path.startsWith(".mise/locks/"));
-    let sidecar = root;
+    let sidecar = ROOT;
     for (const component of entry.aube.path.split("/")) {
       assert.ok(
         component && component !== "." && component !== "..",
@@ -49,7 +50,7 @@ for (const [name, pin] of Object.entries(config.tools)) {
         "Symlinked sidecar file",
       );
     const graph = readFileSync(
-      join(root, entry.aube.path, "aube-lock.yaml"),
+      join(ROOT, entry.aube.path, "aube-lock.yaml"),
       "utf8",
     );
     const digest = (text: string) =>
@@ -61,7 +62,7 @@ for (const [name, pin] of Object.entries(config.tools)) {
       `npm graph digest mismatch: ${name}`,
     );
     const manifest = JSON.parse(
-      readFileSync(join(root, entry.aube.path, "package.json"), "utf8"),
+      readFileSync(join(ROOT, entry.aube.path, "package.json"), "utf8"),
     );
     assert.deepEqual(manifest.dependencies, { [name.slice(4)]: version });
     const parsed = JSON.parse(
@@ -114,7 +115,7 @@ console.log(
   "Host tools: locked versions, SHA-256 artifacts and SHA-512 npm graphs",
 );
 
-const image = join(import.meta.dirname, "..", "image");
+const image = join(CLI_DIR, "image");
 for (const arch of ["arm64", "amd64"]) {
   const pins = packagePins(arch);
   assert.equal(
@@ -153,17 +154,17 @@ for (const [tool, entries] of [
     assert.ok(entry.url.startsWith("https://") && entry.url.includes(version));
   }
 }
-for (const tool of ["pnpm", "hc"]) {
+for (const tool of ["pnpm", "hc", "agy"]) {
   assert.equal(
     artifacts[tool].version,
     process.env[`IMAGE_${tool.toUpperCase()}_VERSION`],
     `${tool} archive lock differs from mise pin`,
   );
-  for (const entry of tool === "pnpm"
-    ? [artifacts.pnpm]
-    : [artifacts[tool].arm64, artifacts[tool].amd64]) {
+  for (const entry of [artifacts[tool].arm64, artifacts[tool].amd64]) {
     assert.match(entry.sha256, /^[a-f0-9]{64}$/);
     assert.ok(entry.url.startsWith("https://"));
+    if (tool === "agy")
+      assert.ok(entry.url.includes(`/${artifacts.agy.version}-`));
   }
 }
 for (const [profile, { dependency, variable }] of Object.entries(

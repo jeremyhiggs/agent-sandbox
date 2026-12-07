@@ -10,9 +10,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { quote, ROOT } from "./sandbox.ts";
+import { quote } from "../../../scripts/process.ts";
+import { CLI_ENTRY, ROOT } from "./paths.ts";
 
 const { values } = parseArgs({
   options: {
@@ -28,18 +29,33 @@ const installation = resolve(values["install-dir"]!);
 const marker = join(installation, ".agent-sandbox-install");
 // Mise selects the installed pins; the inner shell restores the
 // caller's directory so --mount-git without a path selects their current worktree.
-function launcherAt(root: string, command: string): string {
+function launcherAt(
+  root: string,
+  command: string,
+  entry = relative(ROOT, CLI_ENTRY),
+): string {
   return `#!/bin/sh
-exec mise -C ${quote(root)} exec -- sh -c ${quote('cd "$1" || exit\nshift\nexec node "$@"')} ${command} "$PWD" ${quote(join(root, "scripts", "sandbox.ts"))} "$@"
+exec mise -C ${quote(root)} exec -- sh -c ${quote('cd "$1" || exit\nshift\nexec node "$@"')} ${command} "$PWD" ${quote(join(root, entry))} "$@"
 `;
 }
+function ownsShim(contents: string, roots: string[], command: string): boolean {
+  return roots.some((root) =>
+    [
+      launcherAt(root, command),
+      launcherAt(root, command, "scripts/sandbox.ts"),
+    ].includes(contents),
+  );
+}
+
 const launcher = launcherAt(installation, "agent-sandbox");
 const commandFile = lstatSync(destination, { throwIfNoEntry: false });
 if (commandFile) {
   if (
     !commandFile.isFile() ||
-    ![launcher, launcherAt(ROOT, "agent-sandbox")].includes(
+    !ownsShim(
       readFileSync(destination, "utf8"),
+      [installation, ROOT],
+      "agent-sandbox",
     )
   )
     throw new Error(`Refusing to replace an existing command: ${destination}`);
@@ -64,16 +80,23 @@ const files = [
   "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
+  "packages/herdr/host.ts",
+  "packages/rex/palette.lua",
+  "packages/rex/session.ts",
   ...globSync(
     [
       ".mise/locks/*/*/package.json",
       ".mise/locks/*/*/aube-lock.yaml",
       "scripts/*.ts",
-      "image/*.ts",
-      "image/*.json",
-      "image/*.yaml",
-      "image/tools/*/package.json",
-      "image/tools/*/pnpm-lock.yaml",
+      "packages/*/package.json",
+      "packages/cli/src/*.ts",
+      "packages/cli/image/*.ts",
+      "packages/cli/image/*.json",
+      "packages/cli/image/*.yaml",
+      "packages/cli/image/tools/*/package.json",
+      "packages/cli/image/tools/*/pnpm-lock.yaml",
+      "packages/herdr/*/main.js",
+      "packages/herdr/*/mod.json",
       "skills/*/SKILL.md",
     ],
     { cwd: ROOT },
@@ -81,10 +104,22 @@ const files = [
 ];
 mkdirSync(installation, { recursive: true });
 writeFileSync(marker, "agent-sandbox\n");
-for (const file of files) {
-  const target = join(installation, file);
+function copy(file: string, destination = file) {
+  const target = join(installation, destination);
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(join(ROOT, file), target);
+}
+
+for (const file of files) copy(file);
+// Existing Rex init.lua and Herdr setup use these installed palette paths.
+copy("packages/rex/palette.lua", "palettes/rex.lua");
+for (const operation of ["launch", "start", "stop"]) {
+  const target =
+    operation === "launch" ? "palettes/herdr" : `palettes/herdr-${operation}`;
+  for (const file of ["main.js", "mod.json"])
+    copy(`packages/herdr/${operation}/${file}`, join(target, file));
+  if (operation !== "launch")
+    copy("packages/herdr/launch/main.js", join(target, "launcher.js"));
 }
 execFileSync("mise", ["trust", join(installation, "mise.toml")], {
   stdio: "inherit",
@@ -99,9 +134,7 @@ for (const command of ["agent-container", "codex-container"]) {
   const roots = [ROOT, join(dirname(ROOT), command)];
   if (
     existsSync(previous) &&
-    roots.some(
-      (root) => readFileSync(previous, "utf8") === launcherAt(root, command),
-    )
+    ownsShim(readFileSync(previous, "utf8"), roots, command)
   ) {
     unlinkSync(previous);
   }

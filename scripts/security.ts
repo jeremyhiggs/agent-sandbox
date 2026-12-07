@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { scanWithTrivy } from "../packages/cli/src/vulnerabilities.ts";
 import { auditBrowser } from "./browser-audit.ts";
-import { scanWithTrivy } from "./vulnerabilities.ts";
 
 const root = join(import.meta.dirname, "..");
 const artifacts = join(root, ".artifacts");

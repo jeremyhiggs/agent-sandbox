@@ -1,0 +1,13 @@
+{
+  "overlay": { "kind": "dialog", "width": 560 },
+  "palette": [
+    {
+      "args": { "name": "agent-sandbox-start" },
+      "command": "mod.open",
+      "title": "Start Agent Sandbox…",
+      "words": "sandbox container guest start resume"
+    }
+  ],
+  "place": "none",
+  "title": "Start Agent Sandbox"
+}

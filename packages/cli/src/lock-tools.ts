@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROFILE_PACKAGES } from "../image/packages.ts";
+import { ROOT } from "./paths.ts";
 
 const root = join(import.meta.dirname, "..", "image");
 const artifactLock = join(root, "artifacts.json");
@@ -19,16 +20,42 @@ function version(tool: string): string {
   if (!pin) throw new Error(`Missing IMAGE_${tool}_VERSION; run through mise`);
   return pin;
 }
-async function artifact(url: string, expected?: string) {
+async function artifact(url: string, expected: string) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Artifact HTTP ${response.status}: ${url}`);
   const sha256 = createHash("sha256")
     .update(Buffer.from(await response.arrayBuffer()))
     .digest("hex");
-  if (expected && sha256 !== expected)
-    throw new Error("hc manifest checksum mismatch");
+  if (sha256 !== expected)
+    throw new Error(`Artifact checksum mismatch: ${url}`);
   return { url, sha256 };
 }
+const pnpmVersion = version("PNPM");
+const pnpmResponse = await fetch(
+  `https://api.github.com/repos/pnpm/pnpm/releases/tags/v${pnpmVersion}`,
+);
+if (!pnpmResponse.ok)
+  throw new Error(`pnpm release HTTP ${pnpmResponse.status}`);
+const pnpmRelease = (await pnpmResponse.json()) as {
+  assets: { name: string; digest: string | null }[];
+};
+const pnpm: Record<string, unknown> = { version: pnpmVersion };
+for (const [arch, suffix] of [
+  ["arm64", "arm64"],
+  ["amd64", "x64"],
+]) {
+  const name = `pnpm-linux-${suffix}.tar.gz`;
+  const digest = pnpmRelease.assets.find(
+    (asset) => asset.name === name,
+  )?.digest;
+  const sha256 = digest?.match(/^sha256:([a-f0-9]{64})$/)?.[1];
+  if (!sha256) throw new Error(`Missing pnpm release checksum for ${name}`);
+  pnpm[arch] = await artifact(
+    `https://github.com/pnpm/pnpm/releases/download/v${pnpmVersion}/${name}`,
+    sha256,
+  );
+}
+
 const manifestResponse = await fetch(
   `https://releases.herdr.dev/core/${version("HC")}/manifest.json`,
 );
@@ -39,12 +66,7 @@ const manifest = (await manifestResponse.json()) as {
 };
 const lock: Record<string, unknown> = {
   ...JSON.parse(readFileSync(artifactLock, "utf8")),
-  pnpm: {
-    version: version("PNPM"),
-    ...(await artifact(
-      `https://registry.npmjs.org/pnpm/-/pnpm-${version("PNPM")}.tgz`,
-    )),
-  },
+  pnpm,
 };
 const hc: Record<string, unknown> = { version: version("HC") };
 for (const [arch, triple] of [
@@ -76,7 +98,7 @@ for (const [profile, { dependency, variable }] of Object.entries(
       ) + "\n",
     );
     copyFileSync(
-      join(root, "..", "pnpm-workspace.yaml"),
+      join(ROOT, "pnpm-workspace.yaml"),
       join(temporary, "pnpm-workspace.yaml"),
     );
     execFileSync(

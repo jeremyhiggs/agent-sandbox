@@ -6,9 +6,8 @@ This file defines repository verification requirements.
 
 1. Inspect the branch, working tree, and proposed diff. Preserve unrelated work
    and stage only explicit, task-owned paths.
-2. Use the pinned tools: `mise install --locked` and `mise run setup` when the
-   install is missing or dependencies changed. Do not refresh locks during normal
-   verification.
+2. Run `mise install` and `mise run setup` when tools are missing or dependencies
+   change. Do not refresh locks during normal verification.
 3. Run `mise run check` against the final changes. It includes formatting, lint,
    TypeScript, unit tests, lock consistency, and the live Chrome security audit.
    The browser audit checks published Linux stable fixes at Medium or higher.
@@ -36,27 +35,24 @@ Run the CI checks locally before publishing code, configuration, or dependency
 changes. Do not assume that a green source check covers audits or images.
 
 ```sh
-mise run check
-mise run audit
-mise run smoke:context:ci
-mise run build:ci
-mise run check:image:ci
-mise run scan:ci
+mise run check ::: audit
+mise run check:image docker
 ```
 
 Use Docker for these CI-equivalent image checks when it is available, including
-on macOS. If only Apple container is available, use `smoke:context`, `build`,
-`check:image`, and `scan` instead. Check runtime availability before declaring a
-check unavailable. Build before checking or scanning; verify all four profiles.
-Runtime checks must include an actual Chrome page load and agent separation.
+on macOS. If only Apple Container is available, use
+`mise run check:image`. Check runtime availability before declaring a
+check unavailable. Verify every profile, including an actual Chrome page load
+and agent separation.
 
-- For launcher, mounts, persistence, terminal, or hc integration changes, also
-  run `mise run smoke`. For installer/shim changes, test a disposable installation
-  and run the smoke harness against that installed CLI. Preserve the user's
-  normal hc session and unrelated containers.
-- Run `smoke:herdr` when Herdr integration changes and the app is available.
-  `smoke:codex` is an opt-in live test that uses real authentication and model
-  requests; do not treat it as a routine pre-push requirement.
+- Run `mise run test:smoke:cli` for launcher, mounts, persistence, terminal, or
+  hc integration changes. Run `mise run test:install` for installer/shim changes.
+  Preserve the user's normal hc session and unrelated containers.
+- Run `mise run test:smoke:herdr` when Herdr integration changes and the app is
+  available, and `mise run test:smoke:rex` when Rex integration changes. Run
+  `mise run test:smoke` on an Apple silicon Mac before publishing a version bump.
+  `mise run test:codex:live` is opt-in and uses real authentication and model
+  requests.
 - For CI bootstrap or tool-lock changes, verify a fresh locked installation in
   a disposable Linux environment using the CI mise version and bootstrap script.
 - For documentation-only changes that do not affect runtime/build behavior,

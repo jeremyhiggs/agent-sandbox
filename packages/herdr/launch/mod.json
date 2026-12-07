@@ -1,0 +1,13 @@
+{
+  "overlay": { "kind": "dialog", "width": 560 },
+  "palette": [
+    {
+      "args": { "name": "agent-sandbox" },
+      "command": "mod.open",
+      "title": "Launch Agent Sandbox…",
+      "words": "container guest codex claude opencode"
+    }
+  ],
+  "place": "none",
+  "title": "Agent Sandbox"
+}

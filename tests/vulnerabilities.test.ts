@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkVulnerabilities } from "../scripts/vulnerabilities.ts";
+import { checkVulnerabilities } from "../packages/cli/src/vulnerabilities.ts";
 
 function report(severities: string[], check: (path: string) => void) {
   const directory = mkdtempSync(join(tmpdir(), "audit-report-"));
