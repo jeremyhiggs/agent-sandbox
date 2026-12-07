@@ -16,9 +16,11 @@
 - Use `--agent agy` or choose **Antigravity** in the palette to launch the
   checksum-pinned Google Antigravity CLI image. Optionally copy your host login
   into the guest with `--copy-agy-auth`.
-- All four agents offer the same opt-in host-login choice in both palettes.
-  Claude Code and OpenCode accept explicitly prepared login files; Codex and
-  Antigravity retain their previous authentication mechanisms.
+- All four agents offer **Use existing host login** in both palettes, or
+  `--use-host-login` on the CLI. Claude Code and OpenCode accept explicitly
+  prepared login files with `--login-file PATH`; Codex keeps its read-only
+  mount and Antigravity keeps its guest-local copy. See the
+  [authentication guide](docs/sharing.md#authentication-limitations).
 - Added Lua formatting and diagnostics to the standard development checks.
 - Updated the shared Wolfi `libexpat1` package to fix CVE-2026-124317 and
   CVE-2026-128241 on arm64 and amd64.
@@ -72,9 +74,9 @@ Guest launches require Apple's runtime; Docker is supported for image builds and
 scans in CI. The amd64 OpenCode image requires AVX2; arm64 is unaffected.
 Opted-in writable mounts expose their contents to the guest agent.
 
-Claude and OpenCode have no agent-specific host state mounts or configuration
-copies. Their authenticated workflows remain unverified; sign in inside the
-guest. Generic directory shares do not guarantee provider authentication.
+In 0.1.0, Claude and OpenCode had no agent-specific host login reuse. The
+0.3.0 release adds explicit login-file support; real-account access and renewal
+remain unverified. Generic directory shares do not guarantee provider authentication.
 Codex mounts only `auth.json` read-only into the container process. Guest refresh
 cannot save credentials. Renew host login and stop/start a persistent sandbox
 to reattach the file, or use an independent guest login. With `--rm`, export work

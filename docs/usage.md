@@ -70,8 +70,11 @@ default home folder.
 ![Herdr Git checkout picker with a filter and controls to change the search folder](images/herdr-project-picker.png)
 
 Shared checkouts are read/write. Choose **Use existing host login** separately
-for any agent. Claude Code and OpenCode ask for a private login file. Launch opens the workload
-in a dedicated Rex session or Herdr space. See [file sharing and authentication](sharing.md).
+for any agent. Claude Code and OpenCode ask for a private login file. Launch opens
+the workload in a dedicated Rex session or Herdr space. See
+[file sharing and authentication](sharing.md).
+
+![Herdr Claude Code launch form with the optional host login selected and a sample private login-file path](images/herdr-claude-login.png)
 
 The launcher starts the Apple Container service when needed and builds a missing
 bundled image before it creates the sandbox. A first launch can take a few
@@ -399,7 +402,7 @@ line, use `--use-host-login` (or `--copy-agy-auth`). Antigravity can refresh
 the copied login inside the guest. See [Antigravity login](sharing.md#antigravity-login)
 for details about the token file and macOS Keychain.
 
-![Herdr launch dialog with Antigravity selected and the optional login-copy setting](images/herdr-antigravity-launch.png)
+![Herdr launch dialog with Antigravity selected and Use existing host login unchecked](images/herdr-antigravity-launch.png)
 
 ## Repository mise configuration
 

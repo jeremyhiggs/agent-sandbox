@@ -180,6 +180,9 @@ For Herdr, run `mise run screenshots:herdr`. It launches an isolated app and
 core, drives the palette views through fixture commands, and uses Herdr's
 built-in window capture. It saves the PNGs under
 `.artifacts/screenshots/herdr/`.
+Use `mise run screenshots:herdr -- --auth-only` to capture the Antigravity
+login option and the Claude Code login-file input without creating a sandbox
+or building the base image.
 
 For Rex, use a clean macOS test login with one Rex window attached to a
 dedicated local test server. Install the [Agent Sandbox palette](usage.md#configure-rex)

@@ -15,8 +15,11 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { parseArgs } from "node:util";
 import { quote } from "../../scripts/process.ts";
 import { CLI_ENTRY, ROOT } from "../cli/src/paths.ts";
+
+const { values } = parseArgs({ options: { "auth-only": { type: "boolean" } } });
 
 type AppStatus = { errors: string[]; overlays: string[] };
 type Guest = {
@@ -36,7 +39,6 @@ const bin = join(root, "bin");
 const work = join(home, "demo-project");
 const name = `demo-project-${randomUUID().slice(0, 8)}`;
 const errorFile = join(appHome, "data", "screenshot-error");
-const readyFile = join(appHome, "data", "screenshot-ready");
 const env = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key]) =>
@@ -180,13 +182,19 @@ try {
       argv: ["/bin/sleep", "600"],
     }),
   );
-  for (const [scene, mod, target] of [
-    ["checkout", "agent-sandbox", null],
-    ["launch", "agent-sandbox", "running"],
-    ["stop", "agent-sandbox-stop", "stopped"],
-    ["start", "agent-sandbox-start", "running"],
-  ] as const) {
-    if (scene !== "launch")
+  const scenes = values["auth-only"]
+    ? ([
+        ["antigravity", "agent-sandbox", null],
+        ["claude-login", "agent-sandbox", null],
+      ] as const)
+    : ([
+        ["checkout", "agent-sandbox", null],
+        ["launch", "agent-sandbox", "running"],
+        ["stop", "agent-sandbox-stop", "stopped"],
+        ["start", "agent-sandbox-start", "running"],
+      ] as const);
+  for (const [scene, mod, target] of scenes) {
+    if (!status().overlays.includes(mod))
       run(app, "do", "mod.open", JSON.stringify({ name: mod }));
     await waitFor(mod, () => status().overlays.includes(mod));
     if (scene === "launch") launched = true;
@@ -199,7 +207,9 @@ try {
         45_000,
       );
     } else {
-      await waitFor("the checkout choices", () => existsSync(readyFile));
+      await waitFor(`${scene} view`, () =>
+        existsSync(join(appHome, "data", `screenshot-ready-${scene}`)),
+      );
     }
     await setTimeout(250);
     assertApp();

@@ -30,7 +30,21 @@ export default function withScreenshotCommands(Launcher) {
               if (!this.currentCheckout) throw new Error("No fixture checkout");
               this.name.set_value(name);
               cx.notify();
-              await writeTextFile(`${data}/screenshot-ready`, scene);
+              await writeTextFile(`${data}/screenshot-ready-${scene}`, scene);
+              continue;
+            }
+            if (scene === "antigravity" || scene === "claude-login") {
+              if (!this.currentCheckout) throw new Error("No fixture checkout");
+              this.program = scene === "antigravity" ? "agy" : "claude";
+              this.name.set_value(
+                scene === "antigravity" ? "antigravity-demo" : "claude-demo",
+              );
+              this.shareCheckout = this.currentCheckout;
+              this.shareAuth = scene === "claude-login" ? "claude" : null;
+              if (this.shareAuth)
+                this.loginFile.set_value("/tmp/demo-login/claude-token");
+              cx.notify();
+              await writeTextFile(`${data}/screenshot-ready-${scene}`, scene);
               continue;
             }
             if (scene === "launch") {
