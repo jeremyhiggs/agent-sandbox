@@ -75,7 +75,7 @@ agent-sandbox run --name scratch --agent codex
 
 Use `--agent claude`, `--agent opencode`, or `--agent agy` for the other agent
 images, or omit `--agent` for Bash. You can also select **Antigravity** in
-either palette. It runs in YOLO mode, with an option to copy your host login.
+either palette. It runs in YOLO mode. All four agents offer **Use existing host login**.
 See [launching Google Antigravity](docs/usage.md#google-antigravity).
 
 Every image includes mise, Node, pnpm, Git, Git LFS, GitHub CLI, hc,
@@ -99,6 +99,7 @@ see [Git commit identity](docs/usage.md#git-commit-identity).
 | ------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `--mount-git [PATH]`            | Read/write checkout or linked worktree, including required Git metadata; defaults to the current checkout |
 | `--mount-codex-auth`            | Read-only host `~/.codex/auth.json`; other Codex state stays guest-local                                  |
+| `--use-host-login`              | Reuse credentials for the selected agent; Claude Code and OpenCode require `--login-file PATH`            |
 | `--mount-skills`                | Read-only `~/.agents/skills` and its approved direct symlink targets                                      |
 | `--volume SOURCE:TARGET:ro\|rw` | An existing host directory at an absolute guest path; repeat for multiple directories                     |
 
@@ -209,9 +210,9 @@ shares its parent directory with the VM internally. This is not an auth-only
 export at the VM boundary. Host and guest also share the provider login grant;
 guest refresh or logout can affect the host login.
 
-Claude Code and OpenCode do not have host-auth mount presets. Sign in inside the
-guest; their authenticated workflows have not been verified. See
-[authentication and guest state](docs/sharing.md).
+Claude Code and OpenCode can import a private, explicitly selected login file
+instead of mounting host state. See [authentication and guest state](docs/sharing.md)
+for preparation and verification limitations.
 
 ## More documentation
 

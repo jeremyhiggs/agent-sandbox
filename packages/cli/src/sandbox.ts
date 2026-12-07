@@ -51,6 +51,7 @@ import {
   hasLocalImage,
   prepareBuild,
 } from "./build-os.ts";
+import { importLoginFile, readLoginFile } from "./login.ts";
 import { ROOT } from "./paths.ts";
 import { scanImage } from "./vulnerabilities.ts";
 
@@ -437,6 +438,8 @@ export type Options = {
   "no-nested-containers"?: boolean;
   "mount-codex-auth"?: boolean;
   "copy-agy-auth"?: boolean;
+  "use-host-login"?: boolean;
+  "login-file"?: string;
   "mount-skills"?: boolean;
   detach?: boolean;
   json?: boolean;
@@ -565,18 +568,45 @@ export function createSandbox(options: Options): string {
   const workdir = checkout ?? "/workspace";
   const home = realpathSync(options.home ?? homedir());
   const mounts = mountPlan(checkout, home, options);
+  const overlapsMount = (root: string) =>
+    [...mounts].some(
+      ([target, { source }]) =>
+        inside(root, target) ||
+        inside(target, root) ||
+        hostInside(root, source) ||
+        hostInside(source, root),
+    );
+  const fileAgent =
+    options["login-file"] &&
+    (options.agent === "claude" || options.agent === "opencode")
+      ? options.agent
+      : undefined;
+  const loginRoots =
+    fileAgent === "claude"
+      ? [join(home, ".claude"), join(home, ".claude.json")]
+      : fileAgent === "opencode"
+        ? [
+            join(home, ".local", "share", "opencode"),
+            join(home, ".config", "opencode"),
+            join(home, ".local", "state", "opencode"),
+          ]
+        : [];
+  if (loginRoots.some(overlapsMount))
+    throw new Error("Mounts cannot overlap the selected agent's login state");
+  const loginFile = fileAgent
+    ? readLoginFile(fileAgent, options["login-file"]!)
+    : undefined;
+  if (
+    loginFile &&
+    [...mounts.values()].some(({ source }) =>
+      hostInside(loginFile.path, source),
+    )
+  )
+    throw new Error("Login file cannot be inside a shared host directory");
   let agyAuth: string | undefined;
   if (options["copy-agy-auth"]) {
     const gemini = join(home, ".gemini");
-    if (
-      [...mounts].some(
-        ([target, { source }]) =>
-          inside(gemini, target) ||
-          inside(target, gemini) ||
-          hostInside(gemini, source) ||
-          hostInside(source, gemini),
-      )
-    )
+    if (overlapsMount(gemini))
       throw new Error(
         "Mounts cannot overlap Antigravity state with --copy-agy-auth",
       );
@@ -705,6 +735,8 @@ export function createSandbox(options: Options): string {
       run(container, ["exec", name, "mkdir", "-p", ...directories]);
     }
     if (agyAuth) copyAgyAuth(container, name, home, agyAuth);
+    if (fileAgent && loginFile)
+      importLoginFile(container, name, home, fileAgent, loginFile.contents);
     if (checkout)
       run(container, [
         "exec",
@@ -992,6 +1024,7 @@ const STRING_OPTIONS = [
   "dns",
   "profile",
   "agent",
+  "login-file",
   "prompt",
   "terminal",
   "hc-session",
@@ -1093,6 +1126,7 @@ export function parseInvocation(input: string[]) {
       "no-nested-containers": { type: "boolean", default: false },
       "mount-codex-auth": { type: "boolean", default: false },
       "copy-agy-auth": { type: "boolean", default: false },
+      "use-host-login": { type: "boolean", default: false },
       "mount-skills": { type: "boolean", default: false },
       detach: { type: "boolean", short: "d", default: false },
       json: { type: "boolean", default: false },
@@ -1106,6 +1140,38 @@ export function parseInvocation(input: string[]) {
   if (values.skill) command = "skill";
   if (values.version) command = "version";
   const options = values as Options;
+  if (options["use-host-login"]) {
+    if (
+      command !== "run" ||
+      !options.agent ||
+      !(AGENTS as readonly string[]).includes(options.agent)
+    )
+      throw new Error("--use-host-login requires run --agent");
+    if (
+      (options["mount-codex-auth"] && options.agent !== "codex") ||
+      (options["copy-agy-auth"] && options.agent !== "agy")
+    )
+      throw new Error(
+        "--use-host-login cannot share another agent's credentials",
+      );
+    if (options.agent === "codex") options["mount-codex-auth"] = true;
+    if (options.agent === "agy") options["copy-agy-auth"] = true;
+    if (
+      (options.agent === "claude" || options.agent === "opencode") &&
+      !options["login-file"]
+    )
+      throw new Error(
+        "--use-host-login requires --login-file for Claude Code or OpenCode; see the authentication guide",
+      );
+  }
+  if (
+    options["login-file"] !== undefined &&
+    (!options["use-host-login"] ||
+      !["claude", "opencode"].includes(options.agent ?? ""))
+  )
+    throw new Error(
+      "--login-file requires --use-host-login with --agent claude or opencode",
+    );
   if (
     options["copy-agy-auth"] &&
     !(command === "run" && options.agent === "agy")
@@ -1354,6 +1420,8 @@ build / scan                  Build or scan images
   --git-name NAME --git-email EMAIL   Override author/committer identity resolved from the host checkout
   --mount-codex-auth              Mount only host Codex auth.json read-only
   --copy-agy-auth                 Copy the host Antigravity login into a new agy sandbox
+  --use-host-login                Opt into the selected agent's host login on creation
+  --login-file PATH               Private Claude setup-token or OpenCode credential export; requires --use-host-login
   --mount-skills                  Share host agent skills read-only
   -v, --volume SOURCE:TARGET:ro|rw  Share a directory at an absolute guest path (repeatable)
   --no-nested-containers          Start an older or custom image without rootless Podman setup

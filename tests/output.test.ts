@@ -62,7 +62,14 @@ else if (args[0] === 'ls') console.log(process.env.JSON_TEST_LIST ?? JSON.string
 else if (args[0] === 'exec') {
   if (args[1] === '--user') process.exit(0);
   const at = args.indexOf(name), command = args.slice(at + 1);
-  if (args[1] === '-i' && command[3] === 'copy-agy-auth') {
+  if (args[1] === '-i' && command[3] === 'import-login') {
+    const credential = fs.readFileSync(0);
+    if (process.env.JSON_TEST_LOGIN_FAIL) {
+      process.stderr.write(credential);
+      process.exit(7);
+    }
+    fs.writeFileSync(process.env.JSON_TEST_LOGIN_GUEST, credential);
+  } else if (args[1] === '-i' && command[3] === 'copy-agy-auth') {
     const credential = fs.readFileSync(0);
     if (process.env.JSON_TEST_AGY_COPY_FAIL) {
       process.stderr.write(credential);
@@ -244,7 +251,7 @@ test("Antigravity login is copied only when requested and never passed as a moun
     env.JSON_TEST_AGY_GUEST = guest;
     assert.equal(invoke(args, env).status, 0);
     assert.throws(() => readFileSync(guest), { code: "ENOENT" });
-    const result = invoke([...args, "--copy-agy-auth"], env);
+    const result = invoke([...args, "--use-host-login"], env);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(guest, "utf8"), credential);
     const log = readFileSync(env.JSON_TEST_LOG!, "utf8");
@@ -270,6 +277,241 @@ test("Antigravity login is copied only when requested and never passed as a moun
       calls
         .slice(copy + 1)
         .some((args) => args[0] === "exec" && args.includes("agy")),
+    );
+  }));
+
+test("explicit login files are imported only for the selected agent without credential arguments or output", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const file = join(home, "login-file");
+    const guest = join(home, "guest-login");
+    env.JSON_TEST_LOGIN_GUEST = guest;
+    for (const [agent, credential, expected] of [
+      [
+        "claude",
+        "synthetic-setup-token",
+        '{"env":{"CLAUDE_CODE_OAUTH_TOKEN":"synthetic-setup-token"}}',
+      ],
+      [
+        "opencode",
+        '[{"credential":"synthetic-export"}]',
+        '[{"credential":"synthetic-export"}]',
+      ],
+    ]) {
+      writeFileSync(file, credential, { mode: 0o600 });
+      const args = [
+        "run",
+        "--agent",
+        agent,
+        "--name",
+        "json-test",
+        "--home",
+        home,
+        "--detach",
+        "--json",
+      ];
+      assert.equal(invoke(args, env).status, 0);
+      assert.throws(() => readFileSync(guest), { code: "ENOENT" });
+      const result = invoke(
+        [...args, "--use-host-login", "--login-file", file],
+        env,
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(readFileSync(guest, "utf8"), expected);
+      const log = readFileSync(env.JSON_TEST_LOG!, "utf8");
+      assert.doesNotMatch(
+        log + result.stdout + result.stderr,
+        /synthetic-(setup-token|export)/,
+      );
+      rmSync(guest);
+    }
+  }));
+
+test("login import failures delete the guest and redact the credential", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const file = join(home, "login-file");
+    writeFileSync(file, "synthetic-failure-token", { mode: 0o600 });
+    env.JSON_TEST_LOGIN_FAIL = "1";
+    const result = invoke(
+      [
+        "run",
+        "--agent",
+        "claude",
+        "--use-host-login",
+        "--login-file",
+        file,
+        "--name",
+        "json-test",
+        "--home",
+        home,
+        "--detach",
+        "--json",
+      ],
+      env,
+    );
+    assert.equal(result.status, 1);
+    assert.match(
+      JSON.parse(result.stdout).error.message,
+      /Could not import the claude login/,
+    );
+    assert.doesNotMatch(
+      result.stdout + result.stderr,
+      /synthetic-failure-token/,
+    );
+    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(calls.at(-1), ["delete", "--force", "json-test"]);
+  }));
+
+test("an insecure login file or overlapping login mount fails before guest creation", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const file = join(home, "login-file");
+    writeFileSync(file, "synthetic-token", { mode: 0o644 });
+    const args = [
+      "run",
+      "--agent",
+      "claude",
+      "--use-host-login",
+      "--login-file",
+      file,
+      "--name",
+      "json-test",
+      "--home",
+      home,
+      "--detach",
+      "--json",
+    ];
+    const insecure = invoke(args, env);
+    assert.equal(insecure.status, 1);
+    assert.match(
+      JSON.parse(insecure.stdout).error.message,
+      /private, regular file/,
+    );
+    chmodSync(file, 0o600);
+    writeFileSync(file, "[]");
+    const empty = invoke(
+      args.map((arg) => (arg === "claude" ? "opencode" : arg)),
+      env,
+    );
+    assert.equal(empty.status, 1);
+    assert.match(
+      JSON.parse(empty.stdout).error.message,
+      /private, regular file/,
+    );
+    writeFileSync(file, "synthetic-token");
+    const mapping = join(home, "share");
+    mkdirSync(mapping);
+    const overlap = invoke(
+      [...args, "--volume", `${mapping}:${join(home, ".claude")}:rw`],
+      env,
+    );
+    assert.equal(overlap.status, 1);
+    assert.match(
+      JSON.parse(overlap.stdout).error.message,
+      /Mounts cannot overlap/,
+    );
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
+
+test("an explicitly selected login file must be outside every shared host directory", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const shared = join(home, "shared");
+    mkdirSync(shared);
+    const file = join(shared, "login");
+    writeFileSync(file, "synthetic-token", { mode: 0o600 });
+    const result = invoke(
+      [
+        "run",
+        "--agent",
+        "claude",
+        "--use-host-login",
+        "--login-file",
+        file,
+        "--name",
+        "json-test",
+        "--home",
+        home,
+        "--detach",
+        "--json",
+        "--volume",
+        `${shared}:/reference:ro`,
+      ],
+      env,
+    );
+    assert.equal(result.status, 1);
+    assert.match(
+      JSON.parse(result.stdout).error.message,
+      /Login file cannot be inside a shared host directory/,
+    );
+    execFileSync("git", ["init", "-q", shared]);
+    const checkout = invoke(
+      [
+        "run",
+        "--agent",
+        "claude",
+        "--use-host-login",
+        "--login-file",
+        file,
+        "--name",
+        "json-test",
+        "--home",
+        home,
+        "--detach",
+        "--json",
+        "--mount-git",
+        shared,
+      ],
+      env,
+    );
+    assert.equal(checkout.status, 1);
+    assert.match(
+      JSON.parse(checkout.stdout).error.message,
+      /Login file cannot be inside a shared host directory/,
+    );
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+  }));
+
+test("explicit login paths resolve directory aliases but reject a symlinked file", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const directory = join(home, "credentials");
+    const alias = join(home, "alias");
+    mkdirSync(directory);
+    symlinkSync(directory, alias);
+    const file = join(directory, "login");
+    writeFileSync(file, "synthetic-token", { mode: 0o600 });
+    const symlink = join(directory, "linked-login");
+    symlinkSync(file, symlink);
+    env.JSON_TEST_LOGIN_GUEST = join(home, "guest-login");
+    const args = [
+      "run",
+      "--agent",
+      "claude",
+      "--use-host-login",
+      "--name",
+      "json-test",
+      "--home",
+      home,
+      "--detach",
+      "--json",
+    ];
+    const linked = invoke([...args, "--login-file", symlink], env);
+    assert.equal(linked.status, 1);
+    assert.match(
+      JSON.parse(linked.stdout).error.message,
+      /private, regular file/,
+    );
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+    const result = invoke([...args, "--login-file", join(alias, "login")], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      readFileSync(env.JSON_TEST_LOGIN_GUEST, "utf8"),
+      '{"env":{"CLAUDE_CODE_OAUTH_TOKEN":"synthetic-token"}}',
     );
   }));
 

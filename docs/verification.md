@@ -41,6 +41,10 @@ Linux checks TypeScript. `lint` includes `typecheck`, so both are part of
 | GitHub Actions workflows                         | Biome     | Biome and actionlint |
 | TOML                                             | Taplo     | Taplo                |
 | Shell scripts                                    | shfmt     | ShellCheck           |
+| Lua scripts (Rex)                                | StyLua    | Lua Language Server  |
+
+Use `mise run fmt:lua` or `mise run lint:lua` to run just the Rex Lua checks.
+The lint configuration recognizes the `rex` global provided by the host.
 
 pnpm owns the formatting of its generated YAML lockfiles. `lock:check` validates
 the root and all four image profile locks with frozen pnpm installs. Biome lints
@@ -220,7 +224,9 @@ stops and retains the sandbox. Inspect both before manual deletion.
 See [worker handoff](herdr.md#worker-handoff) for the durable reporting pattern.
 
 Claude Code and OpenCode authenticated model tasks and refresh remain unverified.
-Their version and guest-local state tests do not prove authenticated operation.
+Offline checks against the pinned agent CLIs have verified synthetic-token
+recognition by Claude Code and credential import by OpenCode. These checks and
+the guest-local state tests do not prove real-account access or renewal.
 
 ## Reports and scan coverage
 

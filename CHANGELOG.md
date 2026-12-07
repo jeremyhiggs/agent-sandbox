@@ -16,11 +16,16 @@
 - Use `--agent agy` or choose **Antigravity** in the palette to launch the
   checksum-pinned Google Antigravity CLI image. Optionally copy your host login
   into the guest with `--copy-agy-auth`.
+- All four agents offer the same opt-in host-login choice in both palettes.
+  Claude Code and OpenCode accept explicitly prepared login files; Codex and
+  Antigravity retain their previous authentication mechanisms.
+- Added Lua formatting and diagnostics to the standard development checks.
 - Updated the shared Wolfi `libexpat1` package to fix CVE-2026-124317 and
   CVE-2026-128241 on arm64 and amd64.
 - Updated the shared Wolfi glibc and OpenSSL packages and Chrome
   `158.0.8127.107` with security fixes for both architectures.
-- Updated image pnpm to `12.25.1`, which bundles the patched `tar 8.0.2`.
+- Updated host and image pnpm to `12.25.1`, which bundles the patched `tar 8.0.2`.
+- Updated the host apko tool to `1.5.8` to fix CVE-2026-141356.
 
 ## 0.2.0
 

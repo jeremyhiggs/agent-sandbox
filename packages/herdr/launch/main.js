@@ -48,6 +48,9 @@ export default class SandboxLauncher extends View {
     }
     this.name = InputState.new({ placeholder: "Sandbox name" });
     this.prompt = InputState.new({ placeholder: "Initial prompt (optional)" });
+    this.loginFile = InputState.new({
+      placeholder: "Absolute path to private login file",
+    });
     this.checkoutFilter = InputState.new({ placeholder: "Filter checkouts" });
     this.checkoutFilter.on("change", (_event, cx) => cx.notify());
     this.checkoutPicker = null;
@@ -157,10 +160,11 @@ export default class SandboxLauncher extends View {
     const name = this.name.value().trim() || this.context.name;
     const args = ["run", "--herdr", "--detach", `--name=${name}`];
     if (this.shareCheckout) args.push(`--mount-git=${this.shareCheckout}`);
-    if (this.shareAuth === this.program)
-      args.push(
-        this.program === "agy" ? "--copy-agy-auth" : "--mount-codex-auth",
-      );
+    if (this.shareAuth === this.program) {
+      args.push("--use-host-login");
+      if (this.program === "claude" || this.program === "opencode")
+        args.push(`--login-file=${this.loginFile.value().trim()}`);
+    }
     if (this.program !== "shell") {
       args.push(`--agent=${this.program}`);
       const prompt = this.prompt.value();
@@ -443,6 +447,10 @@ export default class SandboxLauncher extends View {
                 .selected(id === this.program)
                 .disabled(this.busy)
                 .on_click((_event, cx) => {
+                  if (this.program !== id) {
+                    this.shareAuth = null;
+                    this.loginFile.set_value("");
+                  }
                   this.program = id;
                   cx.notify();
                 }),
@@ -499,21 +507,33 @@ export default class SandboxLauncher extends View {
               .on_click((_event, cx) => this.loadCheckouts(cx)),
           ),
       );
-      if (this.program === "codex" || this.program === "agy") {
+      if (this.program !== "shell") {
         content.child(
           checkbox(
             `${this.program}-auth`,
-            this.program === "agy"
-              ? "Copy host Antigravity login into the sandbox"
-              : "Share host Codex login read-only",
+            "Use existing host login",
             this.shareAuth === this.program,
             (value) => {
               this.shareAuth = value ? this.program : null;
             },
           ),
         );
-      }
-      if (this.program !== "shell") {
+        if (
+          this.shareAuth === this.program &&
+          (this.program === "claude" || this.program === "opencode")
+        ) {
+          content
+            .child(
+              label(
+                this.program === "claude"
+                  ? "Private file containing a Claude setup token"
+                  : "Private file exported with opencode auth export",
+              ),
+            )
+            .child(
+              input(this.loginFile, "Absolute path to private login file"),
+            );
+        }
         content
           .child(label("Initial prompt (optional)"))
           .child(input(this.prompt, "Initial prompt (optional)"));

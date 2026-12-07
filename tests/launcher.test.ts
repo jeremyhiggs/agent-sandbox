@@ -962,6 +962,62 @@ test("Antigravity login copying requires a new Antigravity sandbox", () => {
     );
 });
 
+test("the common login option selects the existing agent-specific mechanisms", () => {
+  const args = ["run", "--name", "sample", "--use-host-login"];
+  const codex = parseInvocation([...args, "--agent", "codex"]).options;
+  assert.equal(codex["mount-codex-auth"], true);
+  assert.equal(codex["copy-agy-auth"], false);
+  const agy = parseInvocation([...args, "--agent", "agy"]).options;
+  assert.equal(agy["copy-agy-auth"], true);
+  assert.equal(agy["mount-codex-auth"], false);
+  for (const agent of ["claude", "opencode"]) {
+    assert.throws(
+      () => parseInvocation([...args, "--agent", agent]),
+      /requires --login-file/,
+    );
+    const options = parseInvocation([
+      ...args,
+      "--agent",
+      agent,
+      "--login-file",
+      "/private/login",
+    ]).options;
+    assert.equal(options["login-file"], "/private/login");
+    assert.equal(options["mount-codex-auth"], false);
+    assert.equal(options["copy-agy-auth"], false);
+  }
+  assert.throws(() => parseInvocation(args), /requires run --agent/);
+  assert.throws(
+    () => parseInvocation([...args, "--agent", "agy", "--mount-codex-auth"]),
+    /cannot share another agent's credentials/,
+  );
+  assert.throws(
+    () =>
+      parseInvocation([
+        "start",
+        "--name",
+        "sample",
+        "--agent",
+        "codex",
+        "--use-host-login",
+      ]),
+    /requires run --agent/,
+  );
+  assert.throws(
+    () =>
+      parseInvocation([
+        "run",
+        "--name",
+        "sample",
+        "--agent",
+        "claude",
+        "--login-file",
+        "/private/login",
+      ]),
+    /requires --use-host-login/,
+  );
+});
+
 test("--exec preserves command arguments and separates launcher flags", () => {
   const parsed = parseInvocation([
     "run",

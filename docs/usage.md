@@ -69,8 +69,8 @@ default home folder.
 
 ![Herdr Git checkout picker with a filter and controls to change the search folder](images/herdr-project-picker.png)
 
-Shared checkouts are read/write. Choose separately whether to share a host
-Codex login read-only or copy an Antigravity login. Launch opens the workload
+Shared checkouts are read/write. Choose **Use existing host login** separately
+for any agent. Claude Code and OpenCode ask for a private login file. Launch opens the workload
 in a dedicated Rex session or Herdr space. See [file sharing and authentication](sharing.md).
 
 The launcher starts the Apple Container service when needed and builds a missing
@@ -394,8 +394,8 @@ Antigravity runs in YOLO mode. The launcher passes
 asking for approval on each operation. This includes any checkout you choose
 to share read/write.
 
-Sign in inside the guest, or select **Copy host Antigravity login into the
-sandbox**. On the command line, use `--copy-agy-auth`. Antigravity can refresh
+Sign in inside the guest, or select **Use existing host login**. On the command
+line, use `--use-host-login` (or `--copy-agy-auth`). Antigravity can refresh
 the copied login inside the guest. See [Antigravity login](sharing.md#antigravity-login)
 for details about the token file and macOS Keychain.
 

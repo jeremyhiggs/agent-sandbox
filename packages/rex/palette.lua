@@ -1,10 +1,12 @@
 local terminal = "com.superlogical.terminal"
 
 local function focused_directory(ctx, server)
-  if not ctx.session_id then return nil end
+  if not ctx.session_id then
+    return nil
+  end
   local block_id = ctx.block_id
   if not block_id then
-    local session = rex.session.view{ session_id = ctx.session_id }
+    local session = rex.session.view({ session_id = ctx.session_id })
     for _, window in ipairs(session and session.windows or {}) do
       if window.window_id == session.active_window_id then
         block_id = window.focused_block_id
@@ -12,7 +14,9 @@ local function focused_directory(ctx, server)
       end
     end
   end
-  if not block_id then return nil end
+  if not block_id then
+    return nil
+  end
   local target = { session_id = ctx.session_id, block_id = block_id }
   local description = rex.call("session.describe_block", target)
   local block = description and description.block
@@ -33,19 +37,20 @@ end
 
 local function request(argv, env, timeout)
   local result, err = rex.exec(argv, { env = env, timeout = timeout })
-  if not result then error(err or "Could not run agent-sandbox.", 0) end
-  if result.timed_out then error("Agent Sandbox timed out. Check sandbox status before retrying.", 0) end
+  if not result then
+    error(err or "Could not run agent-sandbox.", 0)
+  end
+  if result.timed_out then
+    error("Agent Sandbox timed out. Check sandbox status before retrying.", 0)
+  end
   local reply = rex.json.decode(result.stdout)
-  if result.ok and reply and reply.ok then return reply.data end
-  if reply and reply.error then error(reply.error.message, 0) end
+  if result.ok and reply and reply.ok then
+    return reply.data
+  end
+  if reply and reply.error then
+    error(reply.error.message, 0)
+  end
   error(result.stderr ~= "" and result.stderr or "Agent Sandbox returned an invalid response.", 0)
-end
-
-local function choose_sharing(title, description)
-  return answer(rex.ui.pick{ title = title, items = {
-    { id = "private", title = "Keep private" },
-    { id = "share", title = description },
-  } })
 end
 
 return function(launcher)
@@ -53,7 +58,7 @@ return function(launcher)
   launcher = launcher or home .. "/.local/bin/agent-sandbox"
 
   local function register(name, title, description, action)
-    rex.action{
+    rex.action({
       name = "agent_sandbox_" .. name,
       title = title .. " Agent Sandbox…",
       category = "Agent Sandbox",
@@ -61,24 +66,34 @@ return function(launcher)
       keywords = "container guest codex claude opencode",
       run = function(ctx)
         local server, err = rex.call("server.status", {})
-        if not server then error(err, 0) end
+        if not server then
+          error(err, 0)
+        end
         local endpoint
         for _, listener in ipairs(server.listeners or {}) do
-          if listener.transport == "unix" then endpoint = listener.endpoint; break end
+          if listener.transport == "unix" then
+            endpoint = listener.endpoint
+            break
+          end
         end
-        if not endpoint then error("Agent Sandbox requires a local Rex Unix socket.", 0) end
+        if not endpoint then
+          error("Agent Sandbox requires a local Rex Unix socket.", 0)
+        end
         local env = {
-          PATH = (os.getenv("PATH") or "/usr/bin:/bin") .. ":/opt/homebrew/bin:/usr/local/bin:" .. home .. "/.local/bin",
+          PATH = (os.getenv("PATH") or "/usr/bin:/bin")
+            .. ":/opt/homebrew/bin:/usr/local/bin:"
+            .. home
+            .. "/.local/bin",
           REX_SERVER = endpoint,
         }
         return action(ctx, server, env)
       end,
-    }
+    })
   end
 
   local function complete(ctx, result, title)
     if ctx.client_id and (ctx.origin == "palette" or ctx.origin == "key") then
-      rex.ui.pick{ title = title, items = { { id = "done", title = "Done" } } }
+      rex.ui.pick({ title = title, items = { { id = "done", title = "Done" } } })
       if result.rex_session then
         rex.client.queue("session.select", { session_id = result.rex_session })
       end
@@ -88,16 +103,26 @@ return function(launcher)
 
   local function launch_context(path, env)
     local context_args = { launcher, "palette-context", "--json" }
-    if path then context_args[#context_args + 1] = "--mount-git=" .. path end
+    if path then
+      context_args[#context_args + 1] = "--mount-git=" .. path
+    end
     return request(context_args, env, 10)
   end
 
   local function enter_path(title, confirm)
-    local path = answer(rex.ui.input{ title = title, placeholder = "~/path/to/folder", confirm = confirm })
-    if path == nil then return nil end
-    if path == "~" then return home end
-    if path:sub(1, 2) == "~/" then return home .. path:sub(2) end
-    if path:sub(1, 1) == "/" then return path end
+    local path = answer(rex.ui.input({ title = title, placeholder = "~/path/to/folder", confirm = confirm }))
+    if path == nil then
+      return nil
+    end
+    if path == "~" then
+      return home
+    end
+    if path:sub(1, 2) == "~/" then
+      return home .. path:sub(2)
+    end
+    if path:sub(1, 1) == "/" then
+      return path
+    end
     error("Enter an absolute folder path or a path beginning with ~/.", 0)
   end
 
@@ -121,14 +146,20 @@ return function(launcher)
         items[#items + 1] = { id = "load", title = "Load projects…" }
       end
       items[#items + 1] = { id = "private", title = "Launch without a checkout" }
-      local choice = answer(rex.ui.pick{
+      local choice = answer(rex.ui.pick({
         title = listing and "Choose project" or "Share a Git checkout with the sandbox?",
         placeholder = listing and "Filter projects" or nil,
         items = items,
-      })
-      if not choice then return nil end
-      if choice == "current" then return context end
-      if choice == "private" then return current and launch_context(nil, env) or context end
+      }))
+      if not choice then
+        return nil
+      end
+      if choice == "current" then
+        return context
+      end
+      if choice == "private" then
+        return current and launch_context(nil, env) or context
+      end
       if choice == "load" then
         listing = request({ launcher, "palette-checkouts", "--json" }, env, 30)
       elseif choice == "root" then
@@ -154,35 +185,74 @@ return function(launcher)
 
   register("launch", "Launch", "Launch a local sandbox in a new Rex session.", function(ctx, server, env)
     local context = choose_checkout(launch_context(focused_directory(ctx, server), env), env)
-    if not context then return end
+    if not context then
+      return
+    end
     local checkout = type(context.checkout) == "string" and context.checkout or nil
-    local program = answer(rex.ui.pick{ title = "Launch Agent Sandbox: Program", items = context.programs })
-    if program == nil then return end
-    local name = answer(rex.ui.input{ title = "Sandbox name", placeholder = context.name, confirm = "Continue" })
-    if name == nil then return end
+    local program = answer(rex.ui.pick({ title = "Launch Agent Sandbox: Program", items = context.programs }))
+    if program == nil then
+      return
+    end
+    local name = answer(rex.ui.input({ title = "Sandbox name", placeholder = context.name, confirm = "Continue" }))
+    if name == nil then
+      return
+    end
     name = name:match("^%s*(.-)%s*$")
-    if name == "" then name = context.name end
+    if name == "" then
+      name = context.name
+    end
     local argv = { launcher, "run", "--rex", "--json", "--name=" .. name }
-    if program ~= "shell" then argv[#argv + 1] = "--agent=" .. program end
-    if checkout then argv[#argv + 1] = "--mount-git=" .. checkout end
-    if program == "codex" or program == "agy" then
-      local agy = program == "agy"
-      local choice = choose_sharing(
-        agy and "Antigravity login" or "Codex login",
-        agy and "Copy host Antigravity login into the sandbox" or "Share host Codex login read-only"
-      )
-      if choice == nil then return end
-      if choice == "share" then argv[#argv + 1] = agy and "--copy-agy-auth" or "--mount-codex-auth" end
+    if program ~= "shell" then
+      argv[#argv + 1] = "--agent=" .. program
+    end
+    if checkout then
+      argv[#argv + 1] = "--mount-git=" .. checkout
     end
     if program ~= "shell" then
-      local prompt = answer(rex.ui.input{ title = "Initial prompt (optional)", confirm = "Continue" })
-      if prompt == nil then return end
-      if prompt:match("%S") then argv[#argv + 1] = "--prompt=" .. prompt end
+      local choice = answer(rex.ui.pick({
+        title = "Agent login",
+        items = {
+          { id = "private", title = "Sign in inside sandbox" },
+          { id = "share", title = "Use existing host login" },
+        },
+      }))
+      if choice == nil then
+        return
+      end
+      if choice == "share" then
+        argv[#argv + 1] = "--use-host-login"
+        if program == "claude" or program == "opencode" then
+          local title = program == "claude" and "Private Claude setup-token file"
+            or "Private OpenCode credential export file"
+          local path = answer(rex.ui.input({ title = title, placeholder = "Absolute file path", confirm = "Continue" }))
+          if path == nil then
+            return
+          end
+          argv[#argv + 1] = "--login-file=" .. path:match("^%s*(.-)%s*$")
+        end
+      end
+      local prompt = answer(rex.ui.input({ title = "Initial prompt (optional)", confirm = "Continue" }))
+      if prompt == nil then
+        return
+      end
+      if prompt:match("%S") then
+        argv[#argv + 1] = "--prompt=" .. prompt
+      end
     end
-    local confirmed = answer(rex.ui.pick{ title = "Confirm sandbox launch", items = {
-      { id = "launch", title = "Launch " .. name, subtitle = program, detail = checkout and "Share read/write: " .. checkout or "No shared checkout" },
-    } })
-    if not confirmed then return end
+    local confirmed = answer(rex.ui.pick({
+      title = "Confirm sandbox launch",
+      items = {
+        {
+          id = "launch",
+          title = "Launch " .. name,
+          subtitle = program,
+          detail = checkout and "Share read/write: " .. checkout or "No shared checkout",
+        },
+      },
+    }))
+    if not confirmed then
+      return
+    end
     return complete(ctx, request(argv, env, 300), "Created sandbox " .. name)
   end)
 
@@ -191,18 +261,33 @@ return function(launcher)
       local listing = request({ launcher, "palette-sandboxes", "--rex", "--json" }, env, 60)
       local items = {}
       for _, item in ipairs(listing.sandboxes or {}) do
-        if item.state == state then items[#items + 1] = { id = item.name, title = item.name } end
+        if item.state == state then
+          items[#items + 1] = { id = item.name, title = item.name }
+        end
       end
-      if #items == 0 then error("No " .. state .. " Rex sandboxes.", 0) end
-      local name = answer(rex.ui.pick{ title = title .. " Agent Sandbox", items = items })
-      if name == nil then return end
+      if #items == 0 then
+        error("No " .. state .. " Rex sandboxes.", 0)
+      end
+      local name = answer(rex.ui.pick({ title = title .. " Agent Sandbox", items = items }))
+      if name == nil then
+        return
+      end
       local argv = { launcher, verb, "--json", "--name=" .. name }
       if verb == "stop" then
-        local confirmed = answer(rex.ui.pick{ title = "Stop " .. name .. "?", items = {
-          { id = "cancel", title = "Cancel" },
-          { id = "stop", title = "Stop sandbox", detail = "All guest processes end. Sandboxes created with --rm lose their guest files." },
-        } })
-        if confirmed ~= "stop" then return end
+        local confirmed = answer(rex.ui.pick({
+          title = "Stop " .. name .. "?",
+          items = {
+            { id = "cancel", title = "Cancel" },
+            {
+              id = "stop",
+              title = "Stop sandbox",
+              detail = "All guest processes end. Sandboxes created with --rm lose their guest files.",
+            },
+          },
+        }))
+        if confirmed ~= "stop" then
+          return
+        end
       else
         argv[#argv + 1] = "--detach"
       end
