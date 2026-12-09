@@ -46,7 +46,7 @@ check unavailable. Verify every profile, including an actual Chrome page load
 and agent separation.
 
 - Run `mise run test:smoke:cli` for launcher, mounts, persistence, terminal, or
-  hc integration changes. Run `mise run test:install` for installer/shim changes.
+  hc integration changes. Run `mise run test:package` and `mise run test:package:live` for packaging or launcher changes.
   Preserve the user's normal hc session and unrelated containers.
 - Run `mise run test:smoke:herdr` when Herdr integration changes and the app is
   available, and `mise run test:smoke:rex` when Rex integration changes. Run
@@ -78,7 +78,34 @@ partial run as passing the full checklist. Retain reports in `.artifacts/`.
 Use an isolated Trivy cache when another scan holds the shared cache lock; do not
 disable vulnerability scanning to work around contention.
 
+## Release policy
+
+- Manually increase `package.json` and add a nonempty matching `## X.Y.Z`
+  changelog entry. CI never edits either file. PRs validate; only a strict
+  increase on a push to `main` publishes a release.
+- Use the pinned Changelog Reader and GH Release actions. Publish only the
+  archive and manifest verified by the fresh CI run. Never retarget tags or
+  overwrite immutable releases. Rerun the original failed workflow; if new
+  code has merged, bump again. Run `mise run test:release` after release changes.
+- Keep workflow YAML declarative and release checks in named Mise tasks.
+  Shell guards must explicitly fail on macOS Bash 3.2, including when called
+  from a conditional. Use Mise global installation, explicit registration and
+  the bundled skill; do not add a separate installer.
+- Run dependency and image audits daily at 00:00 UTC. Enable Dependabot alerts
+  only, not automated update PRs.
+
 ## Downloads, locks, and exceptions
+
+- Every change to image build inputs must increase the version of each affected
+  profile in `packages/cli/image/versions.json`. After changing image recipes,
+  locked dependencies, browser/tool pins, or the OS-builder lock, run
+  `mise run image:versions:bump`. It increments the semantic patch version of only affected profiles and
+  records their new input fingerprints. A change to shared base inputs affects
+  all profiles. Do not edit fingerprints without increasing their versions.
+  `mise run image:versions:check` and `mise run check` reject stale fingerprints
+  and unchanged versions when compared with the Git baseline; CI also checks
+  the PR base or previous pushed commit. A CLI-only change does not need an
+  image version bump.
 
 - Every downloaded executable or script must have a pinned version and an
   expected SHA-256 or stronger hash verified before execution. Verify archives

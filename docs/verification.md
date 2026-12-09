@@ -9,8 +9,10 @@ describe current test coverage, not a record of a fresh passing run. Follow
 - [Launcher checks](#lifecycle-mounts-and-terminals)
 - [Local integration smoke tests](#local-integration-smoke-tests)
 - [Palette screenshots](#palette-screenshots)
+- [Codex lifecycle](#codex-lifecycle)
 - [Reports and limits](#reports-and-scan-coverage)
 - [CI coverage](#ci-coverage)
+- [Releases](#releases)
 
 ## Checks
 
@@ -29,11 +31,13 @@ checks root and profile pnpm graphs, mise tools against OSV, repository Trivy
 findings and Chrome advisories. Running both tasks together runs the shared
 Chrome advisory check once.
 
-Use `mise run fmt` to apply formatting and `mise run lint` to check it and run
-the linters. Run `mise run typecheck` from the source checkout to check
-TypeScript and, on macOS, the Swift screenshot helper with the macOS SDK.
-Linux checks TypeScript. `lint` includes `typecheck`, so both are part of
-`mise run check`.
+The lock check also validates the independent image semantic versions and input
+fingerprints against the source. Use `mise run image:versions:bump` after a real
+image-input change; CI rejects a changed fingerprint without a version increase.
+
+Use `mise run fmt` to format files and `mise run lint` to check them.
+`mise run typecheck` checks TypeScript and the Swift screenshot helper on macOS.
+The full `check` task includes lint and type checks.
 
 | Files                                            | Formatter | Linter               |
 | ------------------------------------------------ | --------- | -------------------- |
@@ -50,15 +54,6 @@ pnpm owns the formatting of its generated YAML lockfiles. `lock:check` validates
 the root and all four image profile locks with frozen pnpm installs. Biome lints
 the Aube YAML lock, and `lock:check` verifies its pinned content hash.
 
-Biome sorts JSON and JSONC object keys and follows package manifest conventions
-for `package.json`. It rejects unused imports and variables, redundant
-catch-and-rethrow blocks, direct self-comparisons, and duplicate keys in JSON
-and YAML. Test files also fail lint on
-focused and skipped test declarations. These checks do not detect duplicate
-scenarios, self-comparisons inside assertion calls, or mocks that manufacture the
-result under test; review those cases against the observable behavior and
-independent expected values.
-
 Documentation-only changes need source checks and privacy review when they do
 not affect runtime behavior, build inputs, configuration or dependencies.
 Other publication checks remain defined in [AGENTS.md](../AGENTS.md).
@@ -73,6 +68,14 @@ The task checks the build context, builds `base`, `codex`, `opencode`, `claude`,
 and `agy`, then runs the runtime checks and scans. It still scans if a runtime
 check fails. Report the architecture you tested. The two runtimes have separate
 image stores.
+
+On Apple silicon, `mise run test:package` builds the release archive, verifies
+its SHA-256 checksum and packaged inputs, and executes the native launcher outside
+the source checkout. PR CI runs this check and retains the archive that the release
+job publishes. It does not by itself prove installation from a published GitHub
+release or actual Apple Container execution. Run `mise run test:package:live` on
+Apple silicon to build the packaged base image and run the CLI lifecycle smoke
+test with the exact extracted launcher.
 
 Use `mise run check:image:runtime` for runtime checks against existing Apple
 Container images. Use `mise run check:image:runtime:ci` for Docker images.
@@ -111,9 +114,9 @@ For launcher, mounts, persistence, terminal or hc integration changes:
 mise run test:smoke:cli
 ```
 
-For installer/shim changes, run `mise run test:install`. It installs the current
-checkout into temporary directories, runs the CLI lifecycle smoke against that
-exact executable, and removes the installation afterward.
+For changes to release packaging or its launcher, run `mise run test:package`
+and `mise run test:package:live`. The latter runs the CLI lifecycle against the
+extracted archive.
 
 The harness uses a disposable linked worktree, fake credentials and scratch hc
 configuration in a separate session. It preserves the normal host core and
@@ -148,7 +151,7 @@ auth-parent export and refresh limits remain in effect; see
 Run `mise run test:smoke` to run the CLI, Herdr, and Rex smoke tests in order.
 The suite needs an Apple silicon Mac with Git, Apple Container, and locally built
 images. Build them from the revision you are testing with `mise run build`.
-The focused Herdr and Rex checks need only `agent-sandbox:base`. They start the
+The focused Herdr and Rex checks need only the matching `base` image. They start the
 Apple Container service if needed and check prerequisites before creating a
 sandbox.
 
@@ -184,13 +187,13 @@ Use `mise run screenshots:herdr -- --auth-only` to capture the Antigravity
 login option and the Claude Code login-file input without creating a sandbox
 or building the base image.
 
-For Rex, use a clean macOS test login with one Rex window attached to a
-dedicated local test server. Install the [Agent Sandbox palette](usage.md#configure-rex)
-from the checkout under test and enable Rex Remote Control on that client.
-Set `REX_SERVER` to the test server's Unix socket endpoint so `rex client ls`
-and the capture command use the same server. Grant Screen Recording and
-Accessibility to the terminal that runs the test. Get the desktop client ID
-from `rex client ls`, then run:
+For Rex:
+
+1. Use a clean macOS test login with one Rex window on a dedicated local server.
+2. Install the [Agent Sandbox palette](usage.md#configure-rex) from the checkout under test. Enable Rex Remote Control.
+3. Set `REX_SERVER` to the test server's Unix socket endpoint.
+4. Grant Screen Recording and Accessibility to the test terminal.
+5. Get the desktop client ID from `rex client ls`, then run:
 
 ```sh
 mise run screenshots:rex -- --client CLIENT_ID
@@ -204,7 +207,7 @@ captures the selected window and its popovers under
 `.artifacts/screenshots/rex/`. Use English in both apps for the named UI
 checkpoints.
 
-### Codex lifecycle
+## Codex lifecycle
 
 `mise run test:codex:live` uses real subscription requests and is opt-in, outside
 routine pre-push checks and CI. It requires:
@@ -235,7 +238,7 @@ the guest-local state tests do not prove real-account access or renewal.
 
 Keep reports under ignored `.artifacts/`:
 
-- `vulnerabilities-{container,docker}-agent-sandbox-{base,codex,opencode,claude,agy}-UUID.json`
+- `vulnerabilities-{container,docker}-agent-sandbox-*.json` for image scan reports.
 - `vulnerabilities-repo-UUID.json`
 - `vulnerabilities-*.trivy.json` for the scanner version, effective cache and
   database metadata observed after each successful scan, including scans whose
@@ -245,10 +248,8 @@ Keep reports under ignored `.artifacts/`:
   in the vendor feed, and published severity-rated fixes newer than the pin.
 - `apko/sbom/` for native SPDX SBOMs.
 
-Dependency vulnerabilities rated Moderate or Medium and above block publication,
-including unfixed findings. High and Critical secret findings also block
-publication. Reports retain lower severities and suppressed findings.
-See the [exception scope and expiry](reproducibility.md#vulnerability-checks).
+See [vulnerability policy and exceptions](reproducibility.md#vulnerability-checks)
+for publication thresholds and coverage limits.
 
 Trivy writes the complete JSON report, then `trivy convert` renders a native
 table and enforces the severity thresholds using that same scan. Image scans include
@@ -274,27 +275,23 @@ fixtures and volumes, preserving the original test failure if cleanup also fails
 Historical reports and mocked orchestration tests are not fresh image scans;
 retain the scanner, database, platform and image identity when quoting results.
 
-Trivy covers recognized Wolfi and discoverable Node inventories. Coverage of
-downloaded native binaries and Chrome is limited. A verified checksum is not a
-complete vulnerability audit. `mise run audit:host-tools` queries OSV for the
-repository's mise pins and the running mise version. Use mise 2026.11.12 or
-newer for this task. Medium and higher findings fail. The report in
-`.artifacts/mise-audit.json` retains lower and unrated findings and lists tools
-mise could not look up. The Chrome advisory audit checks Google's Linux stable
-releases separately.
+`mise run audit:host-tools` checks the repository's Mise pins and the running
+Mise version against OSV. Use Mise 2026.11.12 or later. The report in
+`.artifacts/mise-audit.json` includes lower and unrated findings and tools
+Mise could not look up.
 Use an isolated Trivy cache if another scan holds its lock; do not disable scans.
 
 ## CI coverage
 
-CI configures source and context checks, separate pnpm, OSV, Trivy and Chrome audits,
-and Docker builds, runtime checks and Trivy scans for every profile on native
-Linux amd64 and arm64 runners. It uploads vulnerability reports and OS SBOMs.
+CI runs source and context checks, plus pnpm, OSV, Trivy and Chrome audits.
+Native Linux amd64 and arm64 runners build, run and scan every profile in Docker.
+CI uploads vulnerability reports and OS SBOMs.
 Runtime checks and scans require a successful build. A runtime-check failure
 still allows scanning that built image, while keeping the job failed.
 
-Triggers are push, pull request, manual dispatch and daily at **00:00 UTC**
-(`0 0 * * *`). Read the job results for a particular commit; configured coverage
-does not prove that a run passed. There are no automated dependency-update PRs.
+Pushes, pull requests and manual dispatch run the full CI workflow. Daily at
+**00:00 UTC**, CI runs dependency audits and scans all images. Enable Dependabot
+alerts only; do not enable automated update PRs.
 
 ## Releases
 
@@ -306,16 +303,20 @@ mise run test:smoke
 ```
 
 This is a local release requirement. The Linux CI jobs cover the source, audits,
-and images.
+and images. The Apple silicon CI job additionally packages and verifies the native archive.
 
-To request a release, increase the stable version in `package.json` and add a
-matching `## VERSION` section with notes in `CHANGELOG.md`. The release job runs
-only when a push to `main` raises the version compared with the beginning of that
-push and all source, audit, and image jobs pass. It tags the tested commit and
-uses the matching changelog section as the GitHub release notes.
+To request a release, manually increase the stable version in `package.json`
+and add a nonempty `## X.Y.Z` section to `CHANGELOG.md`. PR checks validate the
+version and release notes. Only a strict increase on a push to `main` publishes.
 
-Keep release immutability enabled under **Settings → General → Releases**.
-The publish job verifies that GitHub marked the release immutable. A rerun can
-finish publication if the tag already points to the tested commit. Rerun the
-version-bump workflow after a transient failure. If a source fix needs a new
-commit, include a new version bump and changelog entry in that push.
+Publication requires green source, audit, image and package jobs. CI downloads
+its own verified archive by artifact ID, checks its SHA-256, and verifies that
+the `vX.Y.Z` tag points to the tested commit. Pinned Changelog Reader and GH
+Release actions read the notes and publish the archive and manifest.
+
+Enable immutable releases under **Settings → General → Releases**. CI verifies
+the immutable release, tag and published checksums. Run `mise run test:release`
+to exercise the release guards without publishing.
+
+If publication fails, rerun the original version-bump workflow. If new code has
+been merged, increase the version again and add a new changelog entry.

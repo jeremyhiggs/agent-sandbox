@@ -1,8 +1,6 @@
 # File sharing and authentication
 
-Host file access is opt-in. Choose [mounts](#available-mounts), select a
-[login method](#authentication-limitations), and use the
-[Codex recovery procedure](#codex-read-only-authentication) if shared auth fails.
+Host file access and credential sharing are opt-in.
 
 ## Available mounts
 
@@ -28,13 +26,13 @@ Mount settings are fixed at creation and reused by `shell` and `start`.
 
 ### Directory rules
 
-- Sources must already exist. Relative paths resolve from the caller's working
-  directory; source symlinks resolve to their canonical host directory.
-- Targets must be absolute guest paths. Specify `ro` or `rw` explicitly and
+- Use existing source directories. Relative paths start at the caller's working
+  directory. Source symlinks resolve to their canonical host directory.
+- Use absolute guest paths. Specify `ro` or `rw` explicitly and
   quote paths containing spaces. This supports directory bind mounts, not named
   volumes, automatic directory creation or generic file mounts.
-- Targets cannot overlap other mounts, the selected checkout or reserved runtime
-  paths. Whole host-home and guest-home mounts are rejected.
+- Do not overlap other mounts, the selected checkout or reserved runtime paths.
+  You cannot mount the entire host or guest home.
 - With `--mount-codex-auth`, generic shares cannot expose other state from the
   selected host Codex directory or cover its guest directory.
 - Writable aliases of shared skills are rejected. Nested symlinks do not approve
@@ -53,14 +51,11 @@ Ordinary checkouts and registered linked worktrees are supported. Symlinked
 Additional `--volume` repositories do not discover external Git metadata; use
 self-contained checkouts for those. `.jj` links do not add metadata stores.
 
-Host SSH/AWS directories, credential helpers, signing agents, global Git config,
-runtime sockets and host hc state are not forwarded automatically. With
-`--mount-git`, the host resolves that checkout's Git author/committer names and
-emails and sets them as guest environment variables. Use `--git-name` and
-`--git-email` to override them, or to set an identity without a checkout mount.
-See [Git commit identity](usage.md#git-commit-identity). `gh` is installed without host GitHub
-credentials. Image builds include no user configuration, credentials or checkout
-contents.
+The guest does not receive host SSH/AWS directories, credential helpers, signing
+agents, global Git configuration, runtime sockets or hc state automatically.
+See [Git commit identity](usage.md#git-commit-identity) to set a guest identity.
+The image includes `gh` without host GitHub credentials. Builds exclude user
+configuration, credentials and checkout contents.
 
 The guest has network access and can publish if it obtains credentials.
 Credential exclusion is not an enforced push-approval gate. Keep publication on
@@ -88,12 +83,11 @@ provider may rotate or revoke credentials, affecting both environments.
 For independent credentials, sign in inside the sandbox instead of reusing the
 host login. Guest-local logins persist across stop/start and are lost on deletion.
 
-Synthetic credentials have verified the Claude Code and OpenCode mechanisms
-against the actual pinned CLIs without network access. Real-account access and
-token renewal are not established by these tests. Generic directory sharing is
-not a supported login-transfer workflow.
+Offline tests verify Claude Code and OpenCode login mechanisms with synthetic
+credentials. They do not verify real-account access or renewal. Generic directory
+mounts do not support login transfer.
 
-### Claude Code and OpenCode login files
+## Claude Code and OpenCode login files
 
 These two agents require a file you prepare explicitly. Store it outside any
 shared checkout or directory with permissions `0600`; the launcher rejects
@@ -199,10 +193,8 @@ Startup update checks are disabled so the pinned CLI starts without an update
 dialog. Claude keeps its normal permission prompts.
 
 Configuration, transcripts, memories, goals and conversation indexes stay in
-the guest. Stop/start preserves files but does not resume processes. Deletion,
-including stopping an `--rm` sandbox, removes local state unless exported.
-Host and guest conversation lists and memory processing are separate; copying
-transcripts does not restore every database record.
+the guest. Host and guest conversation lists and memory processing are separate.
+Copying transcripts does not restore every database record. See [lifecycle rules](usage.md#stop-restart-and-delete).
 
 Concurrent host/guest SQLite coordination through Apple's cross-kernel VirtioFS
 mounts is unverified. Keeping databases local avoids relying on shared WAL locks

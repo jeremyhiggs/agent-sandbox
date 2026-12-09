@@ -1,15 +1,12 @@
 # Herdr supervision
 
-Use Herdr to see sandbox terminals and exchange tasks and reports with a host
-agent. Start here for [connection](#connect-a-sandbox),
-[routing](#choose-a-core-space-or-tab) and [handoff](#worker-handoff).
+Use Herdr to see sandbox terminals and exchange tasks and reports with a host agent.
 
 ## Connect a sandbox
 
 Install host hc matching `IMAGE_HC_VERSION` in `mise.toml`. The Herdr app must use
-the same host core session as the launcher to display its machines. The app need
-not be open when you create the sandbox. Without `--herdr`, the guest still has
-its own hc and no host hc installation is required.
+the same host core session as the launcher. You do not need Herdr open when
+creating a sandbox. Without `--herdr`, the guest uses its own hc.
 
 From the checkout you want to share, run directly in the supervising host hc
 terminal:
@@ -86,13 +83,12 @@ option. JSON managed launches still require `--detach`.
 
 ## Worker handoff
 
-Keep durable results on the host. Guest transcripts, memories and databases
-disappear on deletion, including when a sandbox created with `--rm` stops.
-The wrapper does not export or merge them automatically.
+Keep durable results on the host, whether you use Herdr, Rex or the CLI.
+The launcher does not export or merge guest transcripts, memories or databases.
 
-Include the return address and report requirements in the initial prompt:
-results, decisions and reasons, changed files and commit IDs, test commands and
-results, and unfinished work.
+Include the return address in the initial prompt. Request results, decisions
+and reasons, changed files, commit IDs, test commands and results, and unfinished
+work.
 
 Before deleting a sandbox, or stopping one created with `--rm`:
 

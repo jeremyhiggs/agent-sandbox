@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- Packaged the native macOS arm64 launcher and its assets for global Mise installation, with SHA-256 checksums.
+- Added explicit `register rex` and `register herdr` commands. Repeat registration after switching releases.
+- Added independent image semantic versions and a gate for changes to build inputs. Existing sandboxes retain their images.
+- Added Back navigation, cached project discovery and manual refresh to both palettes.
+- Added PR release validation and immutable publication of tested release assets.
+- Replaced the source installer with the same release archive used by CI.
+- Updated Chrome for Testing to `159.0.8154.59` for Linux arm64 and amd64 security fixes.
+
 ## 0.3.0
 
 - Use `--rex` to launch a sandbox in a dedicated Rex session and send messages
@@ -65,20 +75,8 @@ Initial version of `agent-sandbox` for Apple silicon Macs using Apple's containe
 - A live lifecycle test for subscription login, skills, worktree changes,
   a verified commit, durable host handoff, shell/exec, restart, and cleanup.
 
-Codex SQLite databases stay guest-local. Goals and memory-processing state are
-lost on deletion; shared transcript and memory files do not restore every record.
-The host orchestrator must verify and save outcomes before teardown.
-See [state ownership and handoff](docs/herdr.md#worker-handoff) for the reason and procedure.
+Known limitations in 0.1.0:
 
-Guest launches require Apple's runtime; Docker is supported for image builds and
-scans in CI. The amd64 OpenCode image requires AVX2; arm64 is unaffected.
-Opted-in writable mounts expose their contents to the guest agent.
-
-In 0.1.0, Claude and OpenCode had no agent-specific host login reuse. The
-0.3.0 release adds explicit login-file support; real-account access and renewal
-remain unverified. Generic directory shares do not guarantee provider authentication.
-Codex mounts only `auth.json` read-only into the container process. Guest refresh
-cannot save credentials. Renew host login and stop/start a persistent sandbox
-to reattach the file, or use an independent guest login. With `--rm`, export work
-and save a verified handoff before stopping, then recreate the sandbox. Apple
-still shares the auth file's parent directory with its VM.
+- Codex databases and agent state remain guest-local. Save verified results before deletion. See [worker handoff](docs/herdr.md#worker-handoff).
+- Guest execution requires Apple Container. Docker supports image builds and scans. The amd64 OpenCode image requires AVX2.
+- Host login reuse supported only Codex's read-only auth file, with refresh and VM-boundary limitations. See [authentication](docs/sharing.md#authentication-limitations).

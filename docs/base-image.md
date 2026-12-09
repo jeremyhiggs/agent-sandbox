@@ -15,16 +15,13 @@ versions and the OpenSSH minimum version.
 Glibc helps with common prebuilt Linux tools, but does not guarantee compatibility
 with every binary or library layout. See [Chainguard's libc explanation](https://www.chainguard.dev/docs/chainguard/containers/concepts/glibc-vs-musl).
 
-Wolfi is the only supported base. The distribution determines guest package
-compatibility; [mount settings](sharing.md#available-mounts) determine access to
-host files. Distribution choice alone does not establish host isolation or
-complete vulnerability coverage.
+Wolfi is the only supported base. [Mount options](sharing.md#available-mounts)
+determine guest access to host files.
 
 ## Add repository dependencies
 
-The shared images omit npm, npx, compilers, make and development headers. Install
-what a repository needs inside its sandbox. Review its mise configuration before
-trusting it; the image does not automatically trust configs or run their hooks.
+The shared images omit npm, npx, compilers, make and development headers.
+Install repository-specific dependencies inside the sandbox.
 
 For example:
 
@@ -41,7 +38,9 @@ go = "1"
 run = ["python --version", "go version"]
 ```
 
-Run the language tool setup inside the guest:
+Review the repository's Mise configuration before you trust it. The image does
+not automatically trust configurations or run their hooks. Run the setup inside
+the guest:
 
 ```sh
 mise trust

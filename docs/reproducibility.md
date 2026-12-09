@@ -55,11 +55,8 @@ from its pinned OCI image, then installs pnpm, Chrome and the selected agent.
 Apple builds need no Docker daemon or intermediate image registry. Docker builds
 use the builder's bundled frontend.
 
-The build context allows only generated OS archives and declared image inputs.
-It excludes other `.artifacts/` files, checkout contents, user state and installed
-dependencies beneath `packages/cli/image/tools/`. Context and inventory checks are described
-in [verification](verification.md). Packages installed later inside a sandbox
-are outside the image's exact inventory guarantee.
+Only generated OS archives and declared image inputs enter the build context.
+See [context and inventory checks](verification.md#images-and-reproducibility).
 
 ## Refresh the locks
 
@@ -75,6 +72,7 @@ sidecars, then review their diff:
 mise lock --upgrade --platform linux-x64,linux-arm64,macos-arm64
 mise install
 mise run fmt
+mise run image:versions:bump
 mise run lock:check
 ```
 
@@ -88,6 +86,7 @@ Edit `packages/cli/image/apko.yaml`, keeping Node and gh versions consistent wit
 ```sh
 mise run fmt
 mise run lock:update
+mise run image:versions:bump
 mise run lock:check
 ```
 
@@ -101,30 +100,51 @@ After changing `IMAGE_*` tool versions in `mise.toml`:
 
 ```sh
 mise run lock:tools
+mise run image:versions:bump
 mise run lock:check
 ```
 
-`lock:tools` refreshes the native Linux pnpm and hc archive pins and the four
-pnpm graphs. It verifies pnpm archives against GitHub release checksums and hc
-archives against the vendor manifest. To update `agy`, verify both
-versioned Linux archives against Google's platform manifest SHA-512 hashes,
-then store their URLs and SHA-256 hashes in `packages/cli/image/artifacts.json` and update
-`IMAGE_AGY_VERSION` in `mise.toml`. Update the pasta and Compose
-wheel pins in `packages/cli/image/artifacts.json` when refreshing those dependencies. For
-Chrome, update its version and both architecture hashes in `mise.toml`, then
-run `mise run audit:browser` and the image browser checks.
-The audit reports Google's published Linux stable security fixes. A newer release
-alone does not require a pin update. Verify archives before extraction or execution.
+`lock:tools` refreshes the Linux pnpm and hc archive pins and four pnpm graphs.
+It verifies pnpm against GitHub release checksums and hc against its vendor manifest.
+
+- Antigravity: verify both Linux archives against Google's SHA-512 manifest.
+  Record their URLs and SHA-256 hashes in `packages/cli/image/artifacts.json`.
+  Update `IMAGE_AGY_VERSION` in `mise.toml`.
+- Pasta and Compose: update their pins in `packages/cli/image/artifacts.json`.
+- Chrome: update the version and both architecture hashes in `mise.toml`.
+  Run `mise run audit:browser` and the image browser checks. A newer release
+  alone does not require a pin update.
+
+Verify archives before extraction or execution.
 
 After any refresh, review the changed pins and run the applicable
+[image version bump](#image-versions) and
 [source, audit, image and launcher checks](verification.md#checks). Commit all
 related manifests, locks and sidecars together; do not rely on focused lock checks
 as the complete pre-push validation.
 
+## Image versions
+
+Each profile has an independent semantic version and an input
+fingerprint in `packages/cli/image/versions.json`. After editing image build
+inputs or locked dependencies, run:
+
+```sh
+mise run image:versions:bump
+mise run image:versions:check
+```
+
+The bump task increments the patch version of affected profiles only. Changes
+to shared base inputs affect all profiles. CLI-only changes do not need an image
+version bump. The launcher rejects stale fingerprints. The check also compares
+versions against the Git baseline (PR base or prior push in CI). If the matching
+image is absent, the next launch builds it. Existing sandboxes keep their images.
+
 ## Vulnerability checks
 
-`mise run audit` checks the root and image-tool pnpm graphs and the pinned mise
-tools against OSV, scans the repository with Trivy and checks Chrome advisories.
+`mise run audit` checks the root and image pnpm graphs with pnpm audit.
+It checks pinned Mise tools against OSV, scans the repository with Trivy and
+checks Chrome advisories.
 `mise run scan` scans all built profiles.
 Build first. See [image check commands](verification.md#image-checks) for Docker
 and Apple Container variants.
