@@ -107,6 +107,11 @@ try {
     return existsSync(socket);
   });
   assert.equal(JSON.parse(rex("whoami", "--json")).endpoint, endpoint);
+  rex(
+    "do",
+    join(import.meta.dirname, "palette.test.lua"),
+    `palette=${join(import.meta.dirname, "palette.lua")}`,
+  );
 
   attemptedLaunch = true;
   const launched: Terminal = cli(

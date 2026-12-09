@@ -8,6 +8,7 @@ import {
   notify,
   pickFolder,
   props,
+  run,
   spaces,
   theme,
 } from "herdr";
@@ -54,6 +55,7 @@ export default class SandboxLauncher extends View {
     this.checkoutFilter = InputState.new({ placeholder: "Filter checkouts" });
     this.checkoutFilter.on("change", (_event, cx) => cx.notify());
     this.checkoutPicker = null;
+    this.projectRoot = null;
     this.program = "shell";
     this.shareCheckout = null;
     this.shareAuth = null;
@@ -77,7 +79,7 @@ export default class SandboxLauncher extends View {
     });
   }
 
-  loadCheckouts(cx, changeRoot = false) {
+  loadCheckouts(cx, { changeRoot = false, refresh = false } = {}) {
     this.checkoutPicker ??= { root: null, checkouts: [] };
     this.busy = true;
     this.error = "";
@@ -85,13 +87,17 @@ export default class SandboxLauncher extends View {
     cx.spawn(async (cx) => {
       try {
         const args = ["palette-checkouts"];
+        let projectRoot = this.projectRoot;
         if (changeRoot) {
           const root = await pickFolder({ prompt: "Search This Folder" });
           if (!root) return;
-          args.push(`--project-root=${root}`);
+          projectRoot = root;
         }
+        if (projectRoot) args.push(`--project-root=${projectRoot}`);
+        if (refresh) args.push("--refresh");
         this.checkoutPicker = await request(args, 30_000);
-        this.checkoutFilter.set_value("");
+        this.projectRoot = projectRoot;
+        if (!refresh) this.checkoutFilter.set_value("");
       } catch (error) {
         this.error = error.message;
       } finally {
@@ -153,6 +159,11 @@ export default class SandboxLauncher extends View {
         cx.notify();
       }
     });
+  }
+
+  backToPalette() {
+    closeOverlay(props().overlay);
+    run("app.palette");
   }
 
   launch(cx) {
@@ -271,7 +282,24 @@ export default class SandboxLauncher extends View {
       const matches = checkouts.filter(({ title }) =>
         title.toLowerCase().includes(query),
       );
-      if (root) content.child(label(`Search folder: ${root}`));
+      if (root)
+        content.child(
+          h_flex()
+            .items_center()
+            .gap(8)
+            .child(
+              div()
+                .flex_1()
+                .child(label(`Search folder: ${root}`)),
+            )
+            .child(
+              button("refresh-projects", "Refresh projects")
+                .disabled(this.busy)
+                .on_click((_event, cx) =>
+                  this.loadCheckouts(cx, { refresh: true }),
+                ),
+            ),
+        );
       content.child(input(this.checkoutFilter, "Filter checkouts"));
       if (matches.length) {
         content.child(
@@ -305,10 +333,12 @@ export default class SandboxLauncher extends View {
           .child(
             button("change-project-root", "Change search folder…")
               .disabled(this.busy)
-              .on_click((_event, cx) => this.loadCheckouts(cx, true)),
+              .on_click((_event, cx) =>
+                this.loadCheckouts(cx, { changeRoot: true }),
+              ),
           )
           .child(
-            button("browse-checkout", "Browse for checkout…")
+            button("browse-checkout", "Choose checkout folder…")
               .disabled(this.busy)
               .on_click((_event, cx) => this.chooseCheckout(cx)),
           )
@@ -339,7 +369,7 @@ export default class SandboxLauncher extends View {
             h_flex()
               .gap(8)
               .child(
-                button("keep-running", "Keep running")
+                button("keep-running", "Back")
                   .disabled(this.busy)
                   .on_click((_event, cx) => {
                     this.stopTarget = null;
@@ -417,11 +447,18 @@ export default class SandboxLauncher extends View {
         h_flex()
           .justify_end()
           .gap(8)
-          .when(!this.operation, (footer) =>
+          .when(!this.stopTarget, (footer) =>
             footer.child(
-              button("back", "Back")
+              button(
+                "back",
+                this.operation ? "Back to command palette" : "Back",
+              )
                 .disabled(this.busy)
                 .on_click((_event, cx) => {
+                  if (this.operation) {
+                    this.backToPalette();
+                    return;
+                  }
                   this.managing = false;
                   this.stopTarget = null;
                   this.error = "";
@@ -555,6 +592,11 @@ export default class SandboxLauncher extends View {
             .on_click((_event, cx) => this.manage(cx)),
         )
         .child(div().flex_1())
+        .child(
+          button("back", "Back to command palette")
+            .disabled(this.busy)
+            .on_click(() => this.backToPalette()),
+        )
         .child(
           button("cancel", "Cancel")
             .disabled(this.busy)
