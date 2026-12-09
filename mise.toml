@@ -8,6 +8,11 @@ trivy = "0.76.2"
 taplo = "0.10.0"
 yq = "4.54.3"
 actionlint = "1.7.12"
+jq = "1.8.2"
+gh = "2.106.1"
+zizmor = "1.32.0"
+vale = "3.30.0"
+jscpd = "5.4.3"
 shellcheck = "0.11.0"
 shfmt = "3.14.1"
 stylua = "2.6.0"
@@ -21,8 +26,8 @@ locked = true
 [settings.npm]
 package_manager = "aube"
 
-# Image dependencies are passed to Dockerfile by packages/cli/src/sandbox.ts build.
-# OS dependencies and CLI archives have committed locks; refresh explicitly.
+# The build passes these pins to the Dockerfile.
+# OS packages and CLI archives have locks. Refresh them by hand.
 [env]
 IMAGE_MISE_VERSION = "2026.11.7"
 IMAGE_NODE_VERSION = "24.22.3"
@@ -41,7 +46,7 @@ IMAGE_GH_VERSION = "2.104.0"
 
 [tasks.fmt]
 description = "Format scripts, documentation, and configuration"
-depends = ["fmt:lua"]
+depends = ["fmt:lua", "fmt:native"]
 run = [
   "biome check --write .",
   "node scripts/check-shell.ts --write",
@@ -50,15 +55,51 @@ run = [
 
 [tasks.lint]
 description = "Check scripts, docs, Dockerfile, and CI"
-depends = ["typecheck", "lint:lua"]
+depends = ["typecheck", "lint:lua", "lint:native"]
 run = [
   "biome check .",
   "taplo fmt --check",
   "taplo lint --no-schema",
   "hadolint Dockerfile",
   "actionlint",
+  "bash scripts/lint-workflows.sh",
+  "zizmor --offline --min-severity low .github/workflows",
   "node scripts/check-shell.ts",
+  "mise run lint:smells",
+  "mise run lint:prose",
 ]
+
+[tasks."lint:smells"]
+description = "Report code complexity and duplicate code without a threshold"
+run = [
+  "jscpd --complexity --format typescript,javascript,lua,bash,c,swift --reporters console packages scripts tests",
+  "jscpd --format typescript,javascript,lua,bash,c,swift --reporters console --fail-on-empty packages scripts tests",
+]
+
+[tasks."lint:prose"]
+description = "Check docs and source comments with Vale"
+run = "bash scripts/check-prose.sh"
+
+[tasks."test:workflows"]
+run = "bash scripts/test-lint-workflows.sh"
+
+[tasks."fmt:native"]
+description = "Format C and Swift with the macOS toolchain"
+run = """
+if [ "$(uname -s)" = Darwin ]; then
+  xcrun clang-format -i packages/cli/launcher.c
+  xcrun swift-format format --in-place packages/rex/screenshot-window.swift
+fi
+"""
+
+[tasks."lint:native"]
+description = "Check C and Swift formatting on macOS"
+run = """
+if [ "$(uname -s)" = Darwin ]; then
+  xcrun clang-format --dry-run --Werror packages/cli/launcher.c
+  xcrun swift-format lint --strict packages/rex/screenshot-window.swift
+fi
+"""
 
 [tasks."fmt:lua"]
 description = "Format Rex Lua scripts"
@@ -88,7 +129,10 @@ fi
 
 [tasks.test]
 description = "Run the root and package unit tests"
-run = "node --test 'tests/*.test.ts' 'packages/**/*.test.ts'"
+run = [
+  "node --test 'tests/*.test.ts' 'packages/**/*.test.ts'",
+  "mise run test:workflows",
+]
 
 [tasks.check]
 description = "Check source, types, unit tests, locks, and browser advisories"
@@ -127,10 +171,10 @@ run = "pnpm install --frozen-lockfile --ignore-scripts"
 [tasks."release:detect"]
 description = "Detect a manual stable version increase"
 env = { VERSION_FILE = "package.json" }
-run = "node scripts/release-plan.ts"
+run = "bash scripts/release-plan.sh"
 
 [tasks."release:check-notes"]
-run = "node scripts/release-plan.ts --notes"
+run = "bash scripts/release-plan.sh notes"
 
 [tasks."release:prepare"]
 run = "bash scripts/publish-release.sh prepare"
@@ -149,6 +193,10 @@ run = "node scripts/package-release.ts"
 [tasks."test:package"]
 description = "Verify and execute the packaged release outside the checkout"
 depends = ["package"]
+run = "node scripts/check-package.ts"
+
+[tasks."test:release-binary"]
+description = "Verify and execute the downloaded native archive without rebuilding"
 run = "node scripts/check-package.ts"
 
 [tasks."test:package:live"]

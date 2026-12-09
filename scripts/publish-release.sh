@@ -32,14 +32,12 @@ prepare() {
     exit 1
   }
   verify_assets "$dist" || exit 1
-  local state
-  if ! state=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" 2>&1); then
-    if [[ "$state" != *'(HTTP 404)'* ]]; then
-      printf '%s\n' "$state" >&2
-      exit 1
-    fi
-    gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA"
-  fi
+  local state commit
+  commit=$(git rev-parse --verify --end-of-options "$GITHUB_SHA^{commit}") || exit 1
+  [[ "$commit" == "$GITHUB_SHA" ]] || exit 1
+  # A non-forced push rejects a tag that points to a different commit.
+  git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+    push --no-follow-tags origin "$GITHUB_SHA:refs/tags/$RELEASE_TAG" || exit 1
   verify_tag || exit 1
   if state=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq 'if .draft then "draft" elif .immutable then "immutable" else "published" end' 2>&1); then
     case "$state" in
@@ -65,6 +63,7 @@ verify() {
     echo "Expected a published immutable release for $RELEASE_TAG" >&2
     exit 1
   }
+  gh release verify "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" || exit 1
   # An immutable retry verifies the original manifest, not freshly built bytes.
   published=$(mktemp -d)
   trap 'rm -rf "$published"' EXIT

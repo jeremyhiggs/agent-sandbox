@@ -12,28 +12,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "../packages/cli/src/paths.ts";
-import { checkNotes, releasePlan } from "../scripts/release-plan.ts";
-
-test("only a strict stable version increase requests a release", () => {
-  assert.equal(releasePlan("0.2.0", "0.2.0"), undefined);
-  assert.equal(releasePlan("0.10.0", "0.9.9"), undefined);
-  assert.deepEqual(releasePlan("0.2.9", "0.2.10"), {
-    version: "0.2.10",
-    tag: "v0.2.10",
-  });
-  assert.deepEqual(releasePlan(undefined, "0.1.0"), {
-    version: "0.1.0",
-    tag: "v0.1.0",
-  });
-  assert.throws(
-    () => releasePlan("0.2.0", "0.3.0-rc.1"),
-    /Expected a stable version/,
-  );
-  assert.throws(
-    () => releasePlan("invalid", "0.3.0"),
-    /Expected a stable version/,
-  );
-});
 
 test("release detection compares package.json at the requested Git baseline", () => {
   const root = mkdtempSync(join(tmpdir(), "sandbox-release-plan-"));
@@ -62,20 +40,16 @@ test("release detection compares package.json at the requested Git baseline", ()
     const previous = commit();
     const detect = (base: string) => {
       writeFileSync(output, "");
-      return spawnSync(
-        process.execPath,
-        [join(ROOT, "scripts/release-plan.ts")],
-        {
-          cwd: root,
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            BEFORE_SHA: base,
-            VERSION_FILE: "package.json",
-            GITHUB_OUTPUT: output,
-          },
+      return spawnSync("/bin/bash", [join(ROOT, "scripts/release-plan.sh")], {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          BEFORE_SHA: base,
+          VERSION_FILE: "package.json",
+          GITHUB_OUTPUT: output,
         },
-      );
+      });
     };
     writeFileSync(file, '{"version":"0.10.0"}');
     for (const base of [previous, empty]) {
@@ -86,8 +60,18 @@ test("release detection compares package.json at the requested Git baseline", ()
         "version=0.10.0\ntag=v0.10.0\n",
       );
     }
-    assert.equal(detect("0".repeat(40)).status, 0);
-    assert.equal(readFileSync(output, "utf8"), "");
+    for (const version of ["0.1.0", "0.0.9"]) {
+      writeFileSync(file, JSON.stringify({ version }));
+      assert.equal(detect(previous).status, 0);
+      assert.equal(readFileSync(output, "utf8"), "");
+    }
+    writeFileSync(file, '{"version":"0.10.0-rc.1"}');
+    assert.notEqual(detect(previous).status, 0);
+    writeFileSync(file, '{"version":"0.10.0"}');
+    for (const length of [40, 64]) {
+      assert.equal(detect("0".repeat(length)).status, 0);
+      assert.equal(readFileSync(output, "utf8"), "");
+    }
     assert.notEqual(detect(previous.slice(0, 8)).status, 0);
     assert.notEqual(detect("f".repeat(40)).status, 0);
     writeFileSync(file, "{}");
@@ -102,8 +86,12 @@ test("release detection compares package.json at the requested Git baseline", ()
 });
 
 test("release notes must not be empty or whitespace", () => {
-  assert.throws(() => checkNotes("  \n\t"), /Empty changelog entry/);
-  assert.doesNotThrow(() => checkNotes("- Fix the release job."));
+  const check = (notes: string) =>
+    spawnSync("/bin/bash", [join(ROOT, "scripts/release-plan.sh"), "notes"], {
+      env: { ...process.env, RELEASE_NOTES: notes },
+    });
+  assert.notEqual(check("  \n\t").status, 0);
+  assert.equal(check("- Fix the release job.").status, 0);
 });
 
 test("a retry verifies an existing immutable release without replacing its tested assets", () => {
@@ -114,7 +102,27 @@ test("a retry verifies an existing immutable release without replacing its teste
     const bin = join(root, "bin");
     for (const dir of [dist, published, bin])
       mkdirSync(dir, { recursive: true });
-    const sha = "a".repeat(40);
+    const remote = join(root, "remote.git");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    git("init", "-q");
+    git("init", "--bare", "-q", remote);
+    git("remote", "add", "origin", remote);
+    const fixtureCommit = (message: string) =>
+      git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit-tree",
+        git("write-tree"),
+        "-m",
+        message,
+      );
+    const sha = fixtureCommit("release");
+    const other = fixtureCommit("other commit");
     const asset = "agent-sandbox-1.2.3-macos-arm64.tar.gz";
     const createAsset = (dir: string, contents: string) => {
       writeFileSync(join(dir, asset), contents);
@@ -130,13 +138,6 @@ test("a retry verifies an existing immutable release without replacing its teste
       join(bin, "gh"),
       `#!/bin/sh
 case "$*" in
-  *"/git/ref/tags/"*)
-    case "$SCENARIO" in
-      new) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
-      tag-forbidden) echo 'gh: Forbidden (HTTP 403)' >&2; exit 1 ;;
-      *) echo '{}' ;;
-    esac ;;
-  *"--method POST"*) [ "$SCENARIO" = new ] ;;
   *"/commits/"*)
     if [ "$SCENARIO" = wrong-tag ]; then echo wrong; else echo "$GITHUB_SHA"; fi ;;
   *"/releases/tags/"*)
@@ -147,7 +148,8 @@ case "$*" in
       forbidden) echo 'gh: Forbidden (HTTP 403)' >&2; exit 1 ;;
       *) exit 2 ;;
     esac ;;
-  'release view'*) [ "$SCENARIO" = immutable ] && echo true || echo false ;;
+  'release verify'*) [ "$SCENARIO" = immutable ] ;;
+  'release view'*) case "$SCENARIO" in immutable|attestation-failed) echo true ;; *) echo false ;; esac ;;
   'release download'*) while [ "$1" != --dir ]; do shift; done; cp "$PUBLISHED_FIXTURE"/* "$2/" ;;
   *) exit 2 ;;
 esac
@@ -190,12 +192,7 @@ esac
     const prepared = invoke("prepare", "immutable");
     assert.equal(prepared.status, 0, prepared.stderr);
     assert.equal(readFileSync(output, "utf8"), "");
-    for (const scenario of [
-      "wrong-tag",
-      "mutable",
-      "forbidden",
-      "tag-forbidden",
-    ]) {
+    for (const scenario of ["wrong-tag", "mutable", "forbidden"]) {
       assert.notEqual(invoke("prepare", scenario).status, 0, scenario);
       assert.equal(readFileSync(output, "utf8"), "");
     }
@@ -207,9 +204,20 @@ esac
       assert.notEqual(invoke("prepare", "new", override).status, 0);
       assert.equal(readFileSync(output, "utf8"), "");
     }
+    // The real Git push must reject a conflicting tag, rather than retarget it.
+    assert.equal(
+      git("--git-dir", remote, "rev-parse", "refs/tags/v1.2.3"),
+      sha,
+    );
+    assert.notEqual(invoke("prepare", "new", { GITHUB_SHA: other }).status, 0);
+    assert.equal(
+      git("--git-dir", remote, "rev-parse", "refs/tags/v1.2.3"),
+      sha,
+    );
     const retry = invoke("verify", "immutable");
     assert.equal(retry.status, 0, retry.stderr);
     assert.notEqual(invoke("verify", "draft").status, 0);
+    assert.notEqual(invoke("verify", "attestation-failed").status, 0);
     assert.notEqual(
       invoke("verify", "immutable", { PUBLISHED_NOW: "true" }).status,
       0,
