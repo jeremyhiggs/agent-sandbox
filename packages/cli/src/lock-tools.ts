@@ -81,8 +81,8 @@ for (const [profile, { dependency, variable }] of Object.entries(
   PROFILE_PACKAGES,
 )) {
   const tools = join(root, "tools", profile);
-  // Resolve afresh under the policy, without first accepting an obsolete graph
-  // that a stricter cooldown may reject. Publish only a successful resolution.
+  // Resolve a fresh graph under the policy. The new cooldown may reject the old graph.
+  // Publish only if the solve succeeds.
   const temporary = mkdtempSync(join(tmpdir(), "agent-sandbox-lock-"));
   try {
     writeFileSync(

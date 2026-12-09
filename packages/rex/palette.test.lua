@@ -1,4 +1,4 @@
--- Exercise the picker transitions without a live client or container runtime.
+-- Test picker steps without Rex or a live container.
 local palette = rex and rex.args and rex.args.palette or arg[1]
 local actions, steps, calls, children, queued = {}, {}, {}, {}, {}
 local local_endpoint = "unix:///fixture/rex.sock"
@@ -141,7 +141,7 @@ local programs = "Launch Agent Sandbox: Program"
 local back = "__back"
 local palette_title = "Back to command palette"
 
--- A first-step Back reopens exactly the originating client's local palette.
+-- Back on the first step opens the same client's local palette.
 invoke("launch", { pick(first, back, palette_title) })
 assert(#children == 1 and #mutations() == 0)
 remote_context = true
@@ -154,7 +154,7 @@ assert(#children == 1 and #mutations() == 0)
 assert(option(calls[1], "--mount-git=") == nil)
 remote_context = false
 
--- The checkout listing carries its search scope correctly into refreshes.
+-- Refresh keeps the same checkout search root.
 invoke("launch", {
   pick(first, "load", palette_title),
   pick("Choose project", "refresh", "Back"),
@@ -200,7 +200,7 @@ assert(
     == "/fixture/agent-sandbox run --rex --json --name=my-sandbox --mount-git=/work/current --agent=claude --prompt=task"
 )
 
--- A stale cached checkout stays in the project picker so it can be refreshed.
+-- Keep a stale path in the picker so the user can refresh the list.
 invoke("launch", {
   pick(first, "load", palette_title),
   pick("Choose project", "/work/stale", "Back"),

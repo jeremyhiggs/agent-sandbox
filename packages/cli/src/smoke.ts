@@ -83,7 +83,7 @@ try {
   run("git", ["-C", main, "worktree", "add", "--orphan", "-qb", "smoke", work]);
   const gitConfig = readFileSync(join(main, ".git", "config"), "utf8");
   const gitPointer = readFileSync(join(work, ".git"), "utf8");
-  // Ordinary execution must never call hc, even with an unusable hc on PATH.
+  // Normal runs must not call hc, even if hc on PATH fails.
   const fakeBin = join(root, "bin");
   mkdirSync(fakeBin);
   writeFileSync(join(fakeBin, "hc"), "#!/bin/sh\nexit 91\n", { mode: 0o755 });
@@ -339,7 +339,7 @@ try {
     '{"fixture":"host-refreshed"}\n',
   );
   renameSync(join(codex, ".auth-host-smoke"), join(codex, "auth.json"));
-  // Reattach the file mount after host atomic replacement, retaining local state.
+  // Mount the new host file after an atomic rename. Keep guest state.
   invoke(["stop", "--name", authGuest]);
   invoke([
     "start",
@@ -377,7 +377,7 @@ try {
   ]);
   destroy(guestName("all-mounts"));
   process.env.PATH = normalPath;
-  // A separate core cannot disturb the user's active Herdr session.
+  // Use a new core so the user's Herdr session stays safe.
   process.env.HC_SESSION = "smoke";
   process.env.XDG_CONFIG_HOME = join(coreHome, "config");
   process.env.XDG_STATE_HOME = join(coreHome, "state");

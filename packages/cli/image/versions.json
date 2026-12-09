@@ -1,22 +1,22 @@
 {
   "agy": {
-    "digest": "e262b8bcead930a064a1350d2db0264d21e663f638c9c713216adc210041465c",
-    "version": "1.0.1"
+    "digest": "12f9a7cf9850e88a51997d45ace1cecbf93c0d337f09430dc48bbe72537ab982",
+    "version": "1.0.2"
   },
   "base": {
-    "digest": "c28e999d2d069a7f9840936fed793c435aa49522bfdf934d0a36934025b6d0b4",
-    "version": "1.0.1"
+    "digest": "487092483d23c33bc797639d02435b1357b165abb004974ec0400d0f3fd43945",
+    "version": "1.0.2"
   },
   "claude": {
-    "digest": "ab49eb2dd9863662085b938adf6c257a84f61c42b4b49ef4d1164ffda964e596",
-    "version": "1.0.1"
+    "digest": "653f49df6b921a3194f15b3a79e3731c9264725d836c510e9af961641fbc4095",
+    "version": "1.0.2"
   },
   "codex": {
-    "digest": "c4f08d269ce192db3c717b7de1b42f22c7595a0f996171e703d595df57813a11",
-    "version": "1.0.1"
+    "digest": "96dc79627eb6c901e302384f4d8be5950ab47a458a38d5a5f3f817d91519194c",
+    "version": "1.0.2"
   },
   "opencode": {
-    "digest": "519f33afc7a10f78781fe0c9ef2755b6fef2329041f9d3aa939ead71bb3fbf87",
-    "version": "1.0.1"
+    "digest": "17dc6eb9aebaa1deb5877e426423d993a0546d5f7e29f075d4400e4f6e22a3d1",
+    "version": "1.0.2"
   }
 }

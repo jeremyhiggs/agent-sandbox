@@ -30,7 +30,7 @@ hc attach worker/TERMINAL_ID
 ```
 
 Replace `TERMINAL_ID` with the actual ID. For a non-default core, use the same
-`HC_SESSION` for subsequent hc commands. Without host registration, use
+`HC_SESSION` for later hc commands. Without host registration, use
 `container exec worker hc send TERMINAL_ID 'Run the tests'` instead.
 
 `--herdr` creates a dedicated app space without changing the selected space.
@@ -61,13 +61,13 @@ server, mounted host socket or shared host hc state.
 
 ## Choose a core, space or tab
 
-These selectors address different things:
+Choose the core, space or tab:
 
-| Option              | Target                              | When to use it                                               |
-| ------------------- | ----------------------------------- | ------------------------------------------------------------ |
-| `--hc-session NAME` | Host hc core                        | At creation; implies `--herdr` and is saved with the sandbox |
-| `--herdr-space ID`  | App space belonging to this sandbox | With `shell`                                                 |
-| `--herdr-tab ID`    | Tab in that app space               | With `shell` and `--herdr-space`                             |
+| Option              | Target                              | When to use it                                   |
+| ------------------- | ----------------------------------- | ------------------------------------------------ |
+| `--hc-session NAME` | Host hc core                        | At creation; implies `--herdr`; sandbox keeps it |
+| `--herdr-space ID`  | App space belonging to this sandbox | With `shell`                                     |
+| `--herdr-tab ID`    | Tab in that app space               | With `shell` and `--herdr-space`                 |
 
 ```sh
 agent-sandbox run --name worker-alt --agent codex --hc-session work
@@ -75,8 +75,7 @@ herdr-app ls
 agent-sandbox shell --name worker --herdr-space worker/sp123 --herdr-tab worker/tb456
 ```
 
-Replace the example app IDs with values from `herdr-app ls`. IDs are scoped to
-their machine; a guest terminal cannot join a host or another sandbox's space.
+Replace the example app IDs with values from `herdr-app ls`. IDs belong to one machine; a guest terminal cannot join a host or another sandbox's space.
 Selecting a core does not switch the app's core or selected space. Later `shell`
 and `start` calls reuse the saved integration settings; `--herdr` is a creation
 option. JSON managed launches still require `--detach`.
@@ -92,7 +91,7 @@ work.
 
 Before deleting a sandbox, or stopping one created with `--rm`:
 
-1. Receive the final report. Retain the sandbox if it is incomplete.
+1. Receive the final report. Keep the sandbox if the report lacks details.
 2. Verify the reported changes, commits and test results from the host.
 3. Save the verified report outside the sandbox and record lasting decisions in
    project documentation or a durable handoff.
@@ -101,4 +100,4 @@ Before deleting a sandbox, or stopping one created with `--rm`:
 Start new worker workflows with a small build and focused tests under an explicit
 resource budget. A test-name filter can still trigger a full repository compile.
 Keep downloaded tools and reports outside the checkout to avoid lint discovery.
-Host permission checks remain enabled; use narrow lifecycle approvals when needed.
+Host checks stay on. Ask for narrow approval when needed.

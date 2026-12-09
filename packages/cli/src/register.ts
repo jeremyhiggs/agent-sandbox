@@ -151,8 +151,7 @@ function registerRex(launcher: string): string {
   }
   if (process.env.REX_CONFIG)
     return `Registered Agent Sandbox in ${path}. Reload the Rex server using this configuration.`;
-  // Registration always concerns the local installation, even on a terminal
-  // inheriting a different host's Rex context.
+  // Register on this Mac, even from a remote Rex pane.
   const env = { ...process.env };
   delete env.REX_SERVER;
   delete env.REX_BLOCK;
@@ -206,8 +205,7 @@ function registerHerdr(launcher: string): string {
   });
   const source = join(ROOT, "packages/herdr");
   const launcherCode = readFileSync(join(source, "launch/main.js"), "utf8");
-  // Bind this palette to the corresponding release executable even if Herdr
-  // was started without the interactive user's Mise shims on PATH.
+  // Bind the palette to this release. Herdr might start without Mise shims on PATH.
   const patched = launcherCode.replace(
     /\bexec\(\s*"agent-sandbox"\s*,/,
     () => `exec(${JSON.stringify(launcher)},`,

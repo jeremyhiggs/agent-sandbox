@@ -74,7 +74,7 @@ return function(launcher, rex_cli)
     if not ctx.client_id then
       return
     end
-    -- Wait for dismissal of the current native picker before opening another.
+    -- Wait for the native picker to close before opening the next one.
     local child, err = rex.exec.start({
       rex_cli,
       "--autostart=false",
@@ -208,8 +208,8 @@ return function(launcher, rex_cli)
         items[#items + 1] = { id = "root", title = "Change search folder…", subtitle = state.listing.root }
         items[#items + 1] = { id = "refresh", title = "Refresh projects" }
         for _, checkout in ipairs(state.listing.checkouts) do
-          -- Reserve rows for Back and launching without a checkout; manual path
-          -- entry remains available for projects beyond Rex's 2,000-item limit.
+          -- Save rows for Back and launch without a checkout. Users can type a path
+          -- for projects beyond the 2,000-row limit in Rex.
           if #items >= 1998 then
             break
           end

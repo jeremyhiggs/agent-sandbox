@@ -187,7 +187,7 @@ export function withSymlinkTargets(paths: string[], home?: string): string[] {
     else if (info.isDirectory()) {
       if (realpathSync(path) !== path)
         throw new Error(`Skill root cannot use symlinked ancestors: ${path}`);
-      // Only the host's direct skill links approve additional roots. Contents
+      // Only the host's direct skill links approve more roots. Contents
       // of those roots can be writable through a separately shared checkout.
       for (const entry of readdirSync(path, { withFileTypes: true })) {
         const child = join(path, entry.name);
@@ -981,8 +981,8 @@ function paletteCheckouts(path?: string, refresh = false) {
   } catch {
     throw new Error(`Could not open checkout search folder: ${requestedRoot}`);
   }
-  // Distinguish the default home scan (which skips Library) from an explicit
-  // request for the same directory. Cache failures never prevent discovery.
+  // Keep the default home scan apart from a scan of an explicit home path.
+  // The default skips Library. Scan if the cache fails.
   const cache = join(
     process.env.XDG_CACHE_HOME ||
       join(
@@ -1017,7 +1017,7 @@ function paletteCheckouts(path?: string, refresh = false) {
           };
       }
     } catch {
-      // Missing, unreadable, or malformed cache: rescan normally.
+      // Scan again if the cache is missing, bad or hard to read.
     }
   }
   const checkouts: { path: string; title: string }[] = [];
@@ -1045,7 +1045,7 @@ function paletteCheckouts(path?: string, refresh = false) {
             title: relative(root, folder) || basename(root),
           });
       } catch {
-        // Skip stale worktrees and repositories the launcher cannot mount.
+        // Skip stale worktrees and repos we cannot mount.
       }
     }
     for (const entry of entries) {
@@ -1100,8 +1100,8 @@ const STRING_OPTIONS = [
   "herdr-tab",
 ];
 
-// Preserve literal --json inside prompts, string values and --exec arguments,
-// including when parsing fails before an invocation can be returned.
+// Keep literal --json in prompts, string values and --exec args.
+// Do this even if parsing fails before we can return a call.
 function jsonRequested(input: string[]): boolean {
   for (let index = 0; index < input.length; index++) {
     const arg = input[index];

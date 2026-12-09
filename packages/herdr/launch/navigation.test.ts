@@ -55,8 +55,7 @@ const { default: Launcher } = await import(
 );
 hooks.deregister();
 
-// Each invocation supplies the launcher with an isolated UI context whose
-// asynchronous job can be awaited directly.
+// Each call gives the launcher its own UI context. The test can await its job.
 type Context = {
   spawn(callback: (context: Context) => Promise<void>): void;
   notify(): void;
@@ -101,7 +100,7 @@ test("Herdr project refresh preserves the search scope and filter", async () => 
   assert.deepEqual(launcher.checkoutPicker, { root: "/work", checkouts: [] });
   launcher.loadCheckouts(cx, { refresh: true });
   await job;
-  // A cancelled or failed folder change must retain previous results and scope.
+  // A cancelled or failed folder change must keep prior results and scope.
   folder = undefined;
   launcher.loadCheckouts(cx, { changeRoot: true });
   await job;

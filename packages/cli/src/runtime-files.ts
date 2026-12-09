@@ -2,7 +2,7 @@ import { copyFileSync, globSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROOT } from "./paths.ts";
 
-// Only files needed at runtime; never distribute checkout state or credentials.
+// Ship only runtime files. Leave checkout state and logins out.
 export function copyRuntime(destination: string): void {
   const files = [
     "Dockerfile",

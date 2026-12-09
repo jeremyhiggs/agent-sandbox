@@ -184,7 +184,7 @@ export function scanImage(engine: string, image: string, json = false): string {
       "image",
       () => {
         if (engine === "container") {
-          // Apple exports an OCI tar; Trivy expects an unpacked OCI layout.
+          // Apple exports an OCI tar. Trivy needs an unpacked OCI layout.
           temp = mkdtempSync(join(tmpdir(), "codex-image-"));
           const archive = join(temp, "image.tar");
           run(engine, ["image", "save", "--output", archive, image]);

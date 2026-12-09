@@ -13,7 +13,7 @@ options. The guest already contains project tools and hc.
 
 ## Install and select a sandbox
 
-If the launcher is missing, obtain authorization before installing it:
+If the launcher is missing, ask before you install it:
 
 ```sh
 mise use -g github:jeremyhiggs/agent-sandbox@VERSION
@@ -22,11 +22,10 @@ mise x -- agent-sandbox --version
 
 Register only the requested command palette with `agent-sandbox register rex`
 or `agent-sandbox register herdr`. Repeat registration after switching releases.
-Remote-host provisioning is not supported.
+Install on the Mac that runs the sandbox. The tool cannot set up a remote host.
 
 Check `agent-sandbox status`. Reuse a suitable running sandbox with `shell`, or
-restart a stopped sandbox with `start`. Mounts, image and resources are fixed
-at creation. Choose only the resources and shares needed for the task.
+restart a stopped sandbox with `start`. The launcher sets mounts, image and resources at creation. Choose only the resources and shares needed for the task.
 
 ## Launch and supervise
 
@@ -42,16 +41,16 @@ literally; use a shell for shell syntax.
 
 Choose at most one integration at creation:
 
-- **Herdr:** launch directly from the supervising host hc terminal. Use
+- With **Herdr**, launch directly from the supervising host hc terminal. Use
   `--herdr --detach` when the guest should run independently. Use
   `--hc-session NAME` only to select a different host core. Verify the parent in
   the guest with `hc get "$HC_TERMINAL_ID" --json`. Use the full parent address.
-- **Rex:** use `--rex` to open a named session. The launcher returns the pane ID.
+- With **Rex**, use `--rex` to open a named session. The launcher returns the pane ID.
   Send follow-ups with `rex send -b BLOCK -- 'MESSAGE'` and
   `rex send-key -b BLOCK enter`. Read replies with `rex capture -b BLOCK --trim`.
 
 For a foreground session in Codex, use `tty: true` with a short `yield_time_ms`.
-Retain the returned session ID. `--detach` returns a terminal ID. Discover or
+Keep the returned session ID. `--detach` returns a terminal ID. Discover or
 reconnect to terminals with:
 
 ```sh
@@ -67,12 +66,12 @@ except `run --rex`. Interactive `attach` does not accept JSON. Read
 
 ## Host access and credentials
 
-No host files or credentials are mounted by default. Recommend only the shares
+By default, the guest gets no host files or logins. Recommend only the shares
 needed for the task:
 
 - `--mount-git [PATH]`: shares the checkout read/write and starts at its root.
   Linked worktrees share their common Git store, including history and refs.
-  Sibling working-tree paths are excluded. The launcher copies the effective
+  The guest does not see sibling worktree paths. The launcher copies the effective
   Git identity into the guest environment. Override it with `--git-name` and
   `--git-email` at creation.
 - `--mount-skills`: shares agent skills read-only. Skills may refer to host-only
@@ -81,15 +80,13 @@ needed for the task:
   absolute guest target and explicit access mode. Prefer read-only reference
   shares. Quote paths with spaces. Generic mounts cannot overlap reserved
   paths, share the entire home, expand login access, or write through a
-  read-only skills share. Nested symlinks do not approve additional shares.
-  Additional Git repositories need self-contained metadata.
+  read-only skills share. Nested symlinks do not approve more shares.
+  More Git repositories need self-contained metadata.
 
 Without `--mount-git`, the working directory is `/workspace`. Generic mounts
-elsewhere do not change it. Host GitHub credentials, signing agents, SSH keys,
-Git configuration and hc sockets are not forwarded automatically.
+elsewhere do not change it. The launcher does not pass host GitHub logins, signing agents, SSH keys, Git config or hc sockets by default.
 
-Sign in inside the guest for independent credentials. For an existing host
-login, `--use-host-login` selects the agent-specific method:
+Sign in inside the guest for independent credentials. To reuse a host login, use `--use-host-login`. It picks a method for the agent:
 
 | Agent       | Method                                                                      |
 | ----------- | --------------------------------------------------------------------------- |
@@ -99,8 +96,7 @@ login, `--use-host-login` selects the agent-specific method:
 | Antigravity | Copy the host login into guest-local state (`--copy-agy-auth`)              |
 
 Keep private login files outside shared paths, with permissions `0600`. Do not
-request pasted tokens. Real-account renewal for Claude Code and OpenCode is
-unverified. A copied or read-only login may still share the provider's grant.
+request pasted tokens. We have not checked real login renewal for Claude Code or OpenCode. A copied or read-only login may still share the provider's grant.
 Managed Codex and Antigravity run without guest permission prompts. Keep host
 permission checks in force.
 
@@ -112,22 +108,20 @@ configuration and session data stay local. The guest cannot save refreshed
 credentials; host updates can leave the mount stale. Refresh or logout may also
 affect the host login.
 
-If authentication fails:
+If login fails:
 
 1. Keep the sandbox and its work. Renew the file-backed host login if needed.
 2. For a persistent sandbox, stop and start it to mount the current auth file.
-   If it was created with `--rm`, export work first, then recreate it instead.
+   If you used `--rm`, export work first, then recreate it instead.
 3. If the problem continues, sign in inside a sandbox without the auth mount.
 4. Never delete or overwrite the host auth file as a recovery step.
 
-See [file sharing and authentication](https://github.com/jeremyhiggs/agent-sandbox/blob/main/docs/sharing.md)
-for login-file preparation and recovery details.
+See [how to share files, set up a login and recover it](https://github.com/jeremyhiggs/agent-sandbox/blob/main/docs/sharing.md).
 
 ## Work and handoff
 
 Give the worker the task, constraints, return address and required handoff.
-Verify receipt and the parent route before starting expensive work. Reserve
-host-issued commands for setup, lifecycle checks and independent verification.
+Verify receipt and the parent route before starting expensive work. Run host commands only to set up, check the lifecycle or verify work.
 
 Use focused tests and an explicit resource budget. Do not automatically expand
 the test scope or resource allocation after an OOM. Keep temporary tools and
@@ -136,8 +130,7 @@ when the host needs loopback access to a guest port.
 
 Before deletion, verify the worker's report, changed files, commits and tests.
 Save the handoff outside the sandbox. Export guest-local work before teardown.
-If evidence is incomplete, retain the sandbox. Do not rely on guest databases,
-synchronized conversation lists or a chat reply alone for durable continuity.
+If evidence is incomplete, keep the sandbox. Do not rely on guest databases, synced chat lists or a chat reply alone to keep the work.
 
 Follow the checkout's authorization rules. Never bypass host approval dialogs
 or use `hc send --force` to approve actions. The guest has network access and

@@ -84,8 +84,8 @@ try {
       encoding: "utf8",
     }).trim(),
   );
-  // Test shipped registration entry points without touching any live user
-  // configuration. The native app checks are exercised separately.
+  // Test the shipped register commands without changing live user config.
+  // Other tests check the native apps.
   const tools = join(scratch, "tools");
   mkdirSync(tools);
   for (const tool of ["rex", "herdr-app"])
@@ -126,8 +126,8 @@ try {
   assert.ok(!existsSync(rexConfig));
   assert.ok(!existsSync(herdrHome));
   registerBoth(installation);
-  // Simulate a version switch using an independent installed directory and the
-  // same invocation path; the launcher must find that directory's own assets.
+  // Switch versions with a second install folder and the same launch path.
+  // The launcher must find that release's own assets.
   const second = join(scratch, "second-release");
   cpSync(installation, second, { recursive: true });
   const [major, minor, patch] = version.split(".").map(BigInt);

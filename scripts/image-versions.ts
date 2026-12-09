@@ -76,8 +76,8 @@ if (import.meta.main) {
         throw new Error(
           `Image inputs changed for ${profile} without a version bump. Run mise run image:versions:bump.`,
         );
-    // Verify against the base commit as well as the working tree: changing both
-    // the fingerprint and a lock in the same PR cannot evade the bump rule.
+    // Check the base commit and the working tree. A PR that changes both the
+    // fingerprint and a lock must still bump the image version.
     const base = process.env.IMAGE_VERSION_BASE || "HEAD";
     if (base !== "0".repeat(40)) {
       execFileSync("git", ["rev-parse", "--verify", `${base}^{commit}`], {

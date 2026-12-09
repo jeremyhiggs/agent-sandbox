@@ -4,7 +4,7 @@ Run Codex, Claude Code, OpenCode, Antigravity or Bash in a persistent Linux
 sandbox on an Apple silicon Mac. Each sandbox keeps its tools and files until
 you delete it. Host files and credentials are not shared by default.
 
-Version **0.4.0** · [Changelog](CHANGELOG.md)
+See what changed in [0.4.0](CHANGELOG.md).
 
 ## Install
 
@@ -18,7 +18,7 @@ mise x -- agent-sandbox --version
 
 Activate Mise in your shell or add its shims to `PATH`.
 
-Optional: register the command palettes in Rex or Herdr.
+If you use Rex or Herdr, register its palette.
 
 ```sh
 mise x -- agent-sandbox register rex
@@ -26,9 +26,9 @@ mise x -- agent-sandbox register herdr
 ```
 
 To upgrade or downgrade, select the desired version with `mise use -g`.
-Repeat registration for the applications you use.
+Register each app again.
 
-See [manual installation and source builds](docs/usage.md#installation) for alternatives.
+You can also [install or build by hand](docs/usage.md#installation).
 
 ## Run a sandbox
 
@@ -46,7 +46,7 @@ agent-sandbox run --name feature --agent codex --mount-git
 ```
 
 Use `--agent claude`, `--agent opencode` or `--agent agy` for other agents.
-Omit `--agent` to open Bash. The first launch of an image can take a few minutes.
+Omit `--agent` to open Bash. If the image is missing, the first launch builds it.
 Each sandbox defaults to 4 CPUs and 4 GB RAM. Choose resources and mounts at creation.
 
 In Rex or Herdr, search for **Launch Agent Sandbox…**. Choose an agent and
@@ -69,8 +69,7 @@ For CLI launches, choose either `--rex` or `--herdr`.
 - The guest has network access but no enforced push-approval gate. It does not receive host GitHub credentials or SSH keys automatically.
 - Codex login reuse requires a file-backed login. The guest cannot save refreshed credentials. Apple Container shares the file's parent directory with the VM internally.
 
-Read [file sharing and authentication](docs/sharing.md) before sharing credentials
-or mounting additional files.
+Read the [guide to mounts and logins](docs/sharing.md) before you share more files or reuse a login.
 
 ## Manage a sandbox
 
@@ -91,10 +90,10 @@ first.
 ## Guides
 
 - [Usage](docs/usage.md): options, terminals, palettes, images and JSON output
-- [File sharing and authentication](docs/sharing.md): mount rules and login recovery
+- [Mount rules and login recovery](docs/sharing.md)
 - [Herdr supervision](docs/herdr.md) and [Rex supervision](docs/usage.md#rex-supervision)
-- [Base image](docs/base-image.md): preinstalled tools and dependency setup
-- [Verification](docs/verification.md) and [reproducibility](docs/reproducibility.md): development and releases
+- [Tools in the base image and how to add more](docs/base-image.md)
+- [Tests and releases](docs/verification.md) and [locks](docs/reproducibility.md)
 
-Run `agent-sandbox --help` for command options and `agent-sandbox --skill` for
-agent guidance. Developers must follow [AGENTS.md](AGENTS.md).
+Run `agent-sandbox --help` for options. Use `agent-sandbox --skill` for agents.
+If you work on this repo, follow [AGENTS.md](AGENTS.md).

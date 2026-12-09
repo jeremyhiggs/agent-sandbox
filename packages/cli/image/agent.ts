@@ -22,7 +22,7 @@ execFileSync(
 let binary = join(root, "node_modules", ".bin", agent);
 if (agent !== "codex") {
   // Link the integrity-locked Linux binary directly. Vendor postinstall scripts
-  // may fetch an unpinned fallback; none are run during this build.
+  // may fetch an unpinned fallback. We run none of them.
   const require = createRequire(
     realpathSync(join(root, "node_modules", dependency, "package.json")),
   );

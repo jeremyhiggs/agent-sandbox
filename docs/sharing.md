@@ -9,10 +9,9 @@ Host file access and credential sharing are opt-in.
 | `--mount-git [PATH]`                    | Read/write checkout or worktree and its required Git metadata, at the same paths |
 | `--mount-codex-auth`                    | Read-only `~/.codex/auth.json`, at the same path                                 |
 | `--mount-skills`                        | Read-only `~/.agents/skills` and approved direct symlink targets                 |
-| `--volume SOURCE:TARGET:ro\|rw` or `-v` | An existing directory at a chosen guest path; repeat for multiple directories    |
+| `--volume SOURCE:TARGET:ro\|rw` or `-v` | An existing directory at a chosen guest path; repeat for each directory          |
 
-These options are independent of agent selection. Without them, no host checkout,
-Git metadata, credentials, agent state or skills are mounted. `--home PATH`
+These options are independent of agent selection. Without them, the guest gets no host checkout, Git metadata, login, agent state or skills. `--home PATH`
 selects the state/skills source; it does not share that whole directory.
 
 ```sh
@@ -21,8 +20,7 @@ agent-sandbox run --name feature --agent codex --mount-git --mount-codex-auth \
   --volume "$HOME/Documents/sandbox-output:/output:rw"
 ```
 
-Each mount is printed before startup with its source, target and access mode.
-Mount settings are fixed at creation and reused by `shell` and `start`.
+The launcher prints each mount's source, target and mode before startup. It sets mounts at creation. `shell` and `start` reuse them.
 
 ### Directory rules
 
@@ -35,27 +33,19 @@ Mount settings are fixed at creation and reused by `shell` and `start`.
   You cannot mount the entire host or guest home.
 - With `--mount-codex-auth`, generic shares cannot expose other state from the
   selected host Codex directory or cover its guest directory.
-- Writable aliases of shared skills are rejected. Nested symlinks do not approve
-  additional host shares.
+- The launcher rejects writable aliases of shared skills. Nested symlinks do not approve
+  more host shares.
 
 ### Git access and publishing
 
 `--mount-git` selects the checkout root and starting directory. Registered linked
 worktrees also share their validated common Git store so status, staging and
-commits work. That store includes shared refs and history: the agent can modify
-or delete them. Sibling working-tree paths are excluded, but committed files on
-other branches remain accessible.
+commits work. That store includes shared refs and history: the agent can change
+or delete them. The guest does not see sibling worktree paths. It can still read files from commits on other branches.
 
-Ordinary checkouts and registered linked worktrees are supported. Symlinked
-`.git` paths, separate Git directories and submodule gitfiles are rejected.
-Additional `--volume` repositories do not discover external Git metadata; use
-self-contained checkouts for those. `.jj` links do not add metadata stores.
+Use normal checkouts and registered linked worktrees. The launcher rejects symlinked `.git` paths, separate Git directories and submodule gitfiles. With `--volume`, share a repo that has its own Git data. The launcher will not look outside that mount for Git data. `.jj` links do not add stores.
 
-The guest does not receive host SSH/AWS directories, credential helpers, signing
-agents, global Git configuration, runtime sockets or hc state automatically.
-See [Git commit identity](usage.md#git-commit-identity) to set a guest identity.
-The image includes `gh` without host GitHub credentials. Builds exclude user
-configuration, credentials and checkout contents.
+The guest does not get host SSH or AWS folders, credential helpers, signing agents, global Git config, runtime sockets or hc state by default. See [how to set a Git name and email](usage.md#git-commit-identity). The image has `gh` but no host GitHub login. Builds do not include user config, logins or checkout files.
 
 The guest has network access and can publish if it obtains credentials.
 Credential exclusion is not an enforced push-approval gate. Keep publication on
@@ -71,21 +61,18 @@ in either palette (off by default) or pass `--use-host-login` with
 
 | Agent       | Host login reuse                                                   | Why this method                                                              | Guest credential updates          |
 | ----------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------- | --------------------------------- |
-| Codex       | [Read-only auth-file mount](#codex-read-only-authentication)       | A standalone file is available; no other Codex state is shared               | Cannot save refreshed credentials |
+| Codex       | [Read-only auth-file mount](#codex-read-only-authentication)       | Uses one file; no other Codex state                                          | Cannot save refreshed credentials |
 | Antigravity | [Private guest-local copy](#antigravity-login)                     | Host login may be in Keychain; the guest needs writable state                | Guest-local writes allowed        |
 | Claude Code | [Private setup-token file](#claude-code-and-opencode-login-files)  | Uses the supported dedicated token instead of exporting Keychain credentials | No automatic token renewal        |
 | OpenCode    | [Private credential export](#claude-code-and-opencode-login-files) | OpenCode v2 uses a writable database containing other state                  | Guest-local writes allowed        |
 
-Read-only mounts protect the host file from writes, not the credentials from
-being read and used by the guest. Copying or importing avoids mounting the host
+Read-only mounts block writes to the host file. The guest can still read and use the login. Copying or importing avoids mounting the host
 credential store but does not guarantee a separate authorization grant. A
 provider may rotate or revoke credentials, affecting both environments.
 For independent credentials, sign in inside the sandbox instead of reusing the
-host login. Guest-local logins persist across stop/start and are lost on deletion.
+host login. Guest logins survive stop and start. Deleting the guest clears them.
 
-Offline tests verify Claude Code and OpenCode login mechanisms with synthetic
-credentials. They do not verify real-account access or renewal. Generic directory
-mounts do not support login transfer.
+Offline tests use fake logins for Claude Code and OpenCode. They do not check real access or login renewal. You cannot reuse a login through a generic mount.
 
 ## Claude Code and OpenCode login files
 
@@ -95,18 +82,17 @@ files inside shared locations and symlinks at the file itself. The palettes ask
 for its absolute path; they never ask you to paste a token. The CLI accepts the path with
 `--use-host-login --login-file PATH`.
 
-- Claude Code: use the provider's `claude setup-token` command and save the
+- For Claude Code, use the provider's `claude setup-token` command and save the
   resulting token, without other text, in a private file. The launcher uses
   Claude Code's `CLAUDE_CODE_OAUTH_TOKEN` setting in the guest only. This is not
   a copy of a Keychain login and does not renew the setup token automatically.
-- OpenCode: use the provider's `opencode auth export` command for the account
+- For OpenCode, use the provider's `opencode auth export` command for the account
   you want to reuse. The launcher imports the export with `opencode auth import`
   inside the guest, without copying the host database or session history. The
   database needs writable state for credential updates; mounting it read-only
   would also expose unrelated data.
 
-Neither file is mounted. The guest may use the imported credentials, so only
-choose this option for accounts you intend to make available to that sandbox.
+The launcher mounts neither file. Use this option only for an account you want the guest to use.
 Host credential files remain unchanged. Guest and host may still share a provider
 authorization grant. See the [OpenCode auth commands](https://opencode.ai/docs/cli/commands/#auth)
 and [Claude Code authentication documentation](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use).
@@ -141,8 +127,7 @@ codex -c 'cli_auth_credentials_store="file"' login
 ```
 
 Only `auth.json` reaches the ordinary container process through the read-only
-file mount. Host config, hooks, transcripts, sessions and databases are excluded
-by that helper; other explicit mounts grant their own access. The guest's remaining
+file mount. The helper does not share host config, hooks, transcripts, sessions or databases. Other mounts give their own access. The guest's remaining
 `.codex` state is writable and local.
 
 ### Mount and refresh limits
@@ -162,12 +147,11 @@ need a fresh login. An initial successful request does not prove refresh works.
 
 ### Recover a login
 
-For read-only-file errors, `EBUSY`, missing `auth.json` or authentication/refresh
-failure:
+If login or refresh fails, use these steps. This includes read-only file errors, `EBUSY` and a missing `auth.json`.
 
 1. Keep the sandbox and its work. Renew the host login with the file-backed
    command above if needed.
-2. Check whether the sandbox was created with `--rm` before stopping it.
+2. Check if you used `--rm` before you stop the sandbox.
 
    For an `--rm` guest, first export local work and save a
    [verified handoff](herdr.md#worker-handoff). Stopping deletes it; recreate the
@@ -189,32 +173,23 @@ failure:
 
 Managed Codex uses `--no-daemon --dangerously-bypass-approvals-and-sandbox`,
 file-backed credentials and guest-local SQLite at `/var/lib/agent-sandbox/codex`.
-Startup update checks are disabled so the pinned CLI starts without an update
-dialog. Claude keeps its normal permission prompts.
+The launcher turns off update checks so the pinned CLI starts without a prompt. Claude keeps its normal permission prompts.
 
-Configuration, transcripts, memories, goals and conversation indexes stay in
-the guest. Host and guest conversation lists and memory processing are separate.
-Copying transcripts does not restore every database record. See [lifecycle rules](usage.md#stop-restart-and-delete).
+Config, transcripts, memories, goals and chat indexes stay in the guest. Host and guest each have their own chat list and memory processing. A copy of transcripts cannot restore the full database. See [when files survive](usage.md#stop-restart-and-delete).
 
-Concurrent host/guest SQLite coordination through Apple's cross-kernel VirtioFS
-mounts is unverified. Keeping databases local avoids relying on shared WAL locks
-and memory mappings. Codex's Linux NFS guidance does not establish support for
-this transport. See [SQLite WAL requirements](https://www.sqlite.org/wal.html),
+We have not tested host and guest SQLite access at the same time through Apple's cross-kernel VirtioFS mounts. Local databases avoid shared WAL locks and memory maps. The Codex Linux NFS guide does not prove this works. See [SQLite WAL requirements](https://www.sqlite.org/wal.html),
 [Codex shared-home guidance](https://learn.chatgpt.com/docs/environments/network-file-systems)
 and [Apple mount types](https://github.com/apple/container/blob/main/docs/volumes.md).
 
-Custom launches also receive `CODEX_SQLITE_HOME`; an explicit `sqlite_home`
-configuration takes precedence. Save outcomes through the
-[worker handoff](herdr.md#worker-handoff) before teardown.
+Custom launches also get `CODEX_SQLITE_HOME`. An explicit `sqlite_home` takes precedence. Save results in a [worker handoff](herdr.md#worker-handoff) before you tear down the guest.
 
 ### Shared skills
 
 Skills require `--mount-skills`. Codex links into `~/.agents/skills` also need that
-mount. Shared files are read-only, and discovery varies by agent. Host-only macOS
+mount. The guest can read but not write shared skills. Each agent finds them in its own way. Host-only macOS
 tools, MCP servers or paths referenced by a skill need guest equivalents; host
 Codex configuration is not loaded.
 
-Direct links in the host skills directory approve additional roots. Their targets
-must be direct canonical paths: chained links and symlinked ancestors of skills
-directories are rejected. Nested links must stay inside the approved roots and
+Direct links in the host skills directory approve more roots. Their targets
+must be direct canonical paths: the launcher rejects chained links and symlinked parents of skills folders. Nested links must stay inside the approved roots and
 use paths covered by guest mounts. They never add host shares.

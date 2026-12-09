@@ -174,8 +174,8 @@ export function buildImage(
     execFileSync(engine, [...args, ROOT], { stdio: ["inherit", stdout, 2] });
     return;
   }
-  // Mise owns the release directory. Give the builder only the published inputs
-  // and generated OS archive, never the user's workspace or writable cache.
+  // Mise owns the release folder. Give the build only the shipped inputs
+  // and the new OS archive. Do not share the workspace or writable cache.
   const context = mkdtempSync(join(tmpdir(), "agent-sandbox-build-"));
   try {
     for (const file of [
