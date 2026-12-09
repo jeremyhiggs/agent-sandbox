@@ -1,4 +1,4 @@
-import { hasLocalImage } from "../packages/cli/src/build-os.ts";
+import { defaultImage, hasLocalImage } from "../packages/cli/src/build-os.ts";
 import { ensureContainerService } from "../packages/cli/src/sandbox.ts";
 import { executable } from "./process.ts";
 
@@ -18,8 +18,8 @@ export function requireSmokeImage(): void {
     });
   }
   ensureContainerService(container);
-  if (!hasLocalImage(container, "agent-sandbox:base"))
+  if (!hasLocalImage(container, defaultImage("base")))
     throw new Error(
-      "The local agent-sandbox:base image is missing. Run `mise run build`.",
+      "The current default base image is missing. Run `mise run build`.",
     );
 }

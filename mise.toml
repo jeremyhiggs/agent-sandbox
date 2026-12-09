@@ -27,9 +27,9 @@ package_manager = "aube"
 IMAGE_MISE_VERSION = "2026.11.7"
 IMAGE_NODE_VERSION = "24.22.3"
 IMAGE_PNPM_VERSION = "12.25.1"
-IMAGE_BROWSER_VERSION = "158.0.8127.107"
-IMAGE_BROWSER_SHA256_ARM64 = "18368baabebfa6cef247752a0c2778f431ed03c3940f64befea8b8fe2cee6d10"
-IMAGE_BROWSER_SHA256_AMD64 = "6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7"
+IMAGE_BROWSER_VERSION = "159.0.8154.59"
+IMAGE_BROWSER_SHA256_ARM64 = "fe56e982b4c76a71884a0ebc624ad8c0e47a8b64675bca90e588036adfac3fe9"
+IMAGE_BROWSER_SHA256_AMD64 = "90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423"
 IMAGE_MISE_BASE = "ghcr.io/jdx/mise:2026.11.7@sha256:36a8408d3398aff30a761b4ae57f71f50942d64f4e7ecd5353ffaee7ec4fa63a"
 IMAGE_CODEX_VERSION = "0.167.1"
 IMAGE_OPENCODE_VERSION = "2.2.7"
@@ -124,17 +124,41 @@ run = "node packages/cli/src/smoke-nested.ts"
 description = "Install the locked Node type definitions"
 run = "pnpm install --frozen-lockfile --ignore-scripts"
 
-[tasks.install]
-description = "Copy the runtime and install ~/.local/bin/agent-sandbox (--bin-dir/--install-dir PATH to override)"
-run = "node packages/cli/src/install.ts"
+[tasks."release:detect"]
+description = "Detect a manual stable version increase"
+env = { VERSION_FILE = "package.json" }
+run = "node scripts/release-plan.ts"
+
+[tasks."release:check-notes"]
+run = "node scripts/release-plan.ts --notes"
+
+[tasks."release:prepare"]
+run = "bash scripts/publish-release.sh prepare"
+
+[tasks."release:verify"]
+run = "bash scripts/publish-release.sh verify"
+
+[tasks."test:release"]
+description = "Test version detection and publication guards without publishing"
+run = "node --test tests/release-plan.test.ts"
+
+[tasks.package]
+description = "Build the macOS arm64 release archive and SHA-256 manifest"
+run = "node scripts/package-release.ts"
+
+[tasks."test:package"]
+description = "Verify and execute the packaged release outside the checkout"
+depends = ["package"]
+run = "node scripts/check-package.ts"
+
+[tasks."test:package:live"]
+description = "Build a matching Apple Container image and smoke test the packaged executable"
+depends = ["package"]
+run = "node scripts/check-package.ts --live"
 
 [tasks."test:smoke:cli"]
 description = "Exercise persistent lifecycle, terminals, opt-in mounts, and isolated host hc"
 run = "node packages/cli/src/smoke.ts"
-
-[tasks."test:install"]
-description = "Install this checkout in temporary directories and smoke test its executable"
-run = "node packages/cli/src/smoke-install.ts"
 
 [tasks."smoke:cli"]
 description = "Test the installed CLI from a separate linked worktree and verify hc integration"
@@ -270,9 +294,18 @@ run = [
 ]
 
 [tasks."lock:check"]
-description = "Validate package locks, base digests, and CLI version pins"
+description = "Validate package locks, base digests, image versions, and CLI version pins"
 run = [
   "node packages/cli/src/check-locks.ts",
+  "node scripts/image-versions.ts",
   "pnpm install --lockfile-only --frozen-lockfile --ignore-scripts",
   "node packages/cli/src/profiles.ts locks",
 ]
+
+[tasks."image:versions:bump"]
+description = "Increase the versions of profiles with changed image inputs"
+run = "node scripts/image-versions.ts --bump"
+
+[tasks."image:versions:check"]
+description = "Reject image input changes without profile version bumps"
+run = "node scripts/image-versions.ts"

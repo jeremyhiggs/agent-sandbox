@@ -1107,7 +1107,12 @@ test("CLI selections launch the requested executable without implicit host-state
       );
       const calls = runtime.calls();
       const launch = calls.find((args) => args[0] === "run")!;
-      assert.equal(launch.at(-1), `agent-sandbox:${image}`);
+      assert.match(
+        launch.at(-1)!,
+        new RegExp(
+          `^agent-sandbox:${image}-v[0-9]+[.][0-9]+[.][0-9]+-(arm64|x64)-[a-f0-9]{64}$`,
+        ),
+      );
       assert.deepEqual(
         launch.flatMap((arg, index) =>
           arg === "--volume" ? [launch[index + 1]] : [],

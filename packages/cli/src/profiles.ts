@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { failureExitCode } from "../../../scripts/process.ts";
 import { PROFILE_PACKAGES, PROFILES } from "../image/packages.ts";
-import { buildImage, prepareBuild } from "./build-os.ts";
+import { buildImage, defaultImage, prepareBuild } from "./build-os.ts";
 import { CLI_DIR } from "./paths.ts";
 import { POLICY_EXIT_CODE, scanImage } from "./vulnerabilities.ts";
 
@@ -12,7 +12,9 @@ if (!["container", "docker"].includes(engine))
 const failed: { profile: string; exitCode: number }[] = [];
 const osArchive = command === "build" ? prepareBuild() : undefined;
 for (const profile of PROFILES) {
-  const image = `agent-sandbox:${profile}`;
+  const image = ["build", "check", "scan"].includes(command)
+    ? defaultImage(profile)
+    : profile;
   if (osArchive) {
     console.log(`\nbuild: ${image}`);
     buildImage({ engine, profile }, osArchive);

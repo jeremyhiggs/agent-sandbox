@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 
 function versionParts(version: string): bigint[] {
@@ -12,52 +11,59 @@ function versionParts(version: string): bigint[] {
   return version.split(".").map(BigInt);
 }
 
-export function releasePlan(before: string, after: string, changelog: string) {
-  const previous = versionParts(before);
+export function releasePlan(before: string | undefined, after: string) {
   const next = versionParts(after);
-  const firstChange = next.findIndex((part, index) => part !== previous[index]);
-  if (firstChange === -1 || next[firstChange] < previous[firstChange]) return;
-
-  for (const section of changelog.split(/^## /m).slice(1)) {
-    const [heading, ...body] = section.split(/\r?\n/);
-    if (heading.trim() !== after) continue;
-    const notes = body.join("\n").trim();
-    assert.ok(notes, `Empty changelog entry for ${after}`);
-    return { tag: `v${after}`, notes };
+  if (before !== undefined) {
+    const previous = versionParts(before);
+    const firstChange = next.findIndex(
+      (part, index) => part !== previous[index],
+    );
+    if (firstChange === -1 || next[firstChange] < previous[firstChange]) return;
   }
-  throw new Error(`Missing changelog entry for ${after}`);
+  return { version: after, tag: `v${after}` };
+}
+
+export function checkNotes(notes: string) {
+  assert.ok(notes.trim(), "Empty changelog entry");
 }
 
 if (import.meta.main) {
-  const before = process.env.BEFORE_SHA ?? "";
-  assert.match(
-    before,
-    /^[a-f0-9]{40}$/,
-    "Expected the GitHub push's before SHA",
-  );
-  if (before !== "0".repeat(40)) {
-    execFileSync("git", ["fetch", "--no-tags", "--depth=1", "origin", before], {
-      stdio: "inherit",
-    });
-    const previous = JSON.parse(
-      execFileSync("git", ["show", `${before}:package.json`], {
+  if (process.argv.includes("--notes")) {
+    checkNotes(process.env.RELEASE_NOTES ?? "");
+  } else {
+    const before = process.env.BEFORE_SHA ?? "";
+    assert.match(
+      before,
+      /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/,
+      "Expected the comparison commit SHA",
+    );
+    const file = process.env.VERSION_FILE ?? "package.json";
+    const readVersion = (contents: string): string => {
+      const version = file.endsWith(".json")
+        ? JSON.parse(contents).version
+        : contents.trim();
+      assert.equal(typeof version, "string", `Expected a version in ${file}`);
+      return version;
+    };
+    const after = readVersion(readFileSync(file, "utf8"));
+    versionParts(after);
+    if (!/^0+$/.test(before)) {
+      execFileSync("git", ["cat-file", "-e", `${before}^{commit}`]);
+      const inherited = execFileSync("git", ["ls-tree", before, "--", file], {
         encoding: "utf8",
-      }),
-    );
-    const current = JSON.parse(readFileSync("package.json", "utf8"));
-    const plan = releasePlan(
-      previous.version,
-      current.version,
-      readFileSync("CHANGELOG.md", "utf8"),
-    );
-    if (plan) {
+      });
+      const previous = inherited.trim()
+        ? readVersion(
+            execFileSync("git", ["show", `${before}:${file}`], {
+              encoding: "utf8",
+            }),
+          )
+        : undefined;
+      const plan = releasePlan(previous, after);
       const output = process.env.GITHUB_OUTPUT;
       assert.ok(output, "GITHUB_OUTPUT is required");
-      const delimiter = randomUUID();
-      appendFileSync(
-        output,
-        `tag=${plan.tag}\nnotes<<${delimiter}\n${plan.notes}\n${delimiter}\n`,
-      );
+      if (plan)
+        appendFileSync(output, `version=${plan.version}\ntag=${plan.tag}\n`);
     }
   }
 }
