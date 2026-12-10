@@ -142,7 +142,7 @@ try {
   writeFileSync(join(work, "README.md"), "# Sample API\n");
   writeFileSync(
     launcher,
-    `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(CLI_ENTRY)} "$@"\n`,
+    `#!/bin/sh\nif [ "$1" = run ]; then shift; set -- run ${quote(`--development-root=${ROOT}`)} "$@"; fi\nexec ${quote(process.execPath)} ${quote(CLI_ENTRY)} "$@"\n`,
     { mode: 0o700 },
   );
   writeFileSync(

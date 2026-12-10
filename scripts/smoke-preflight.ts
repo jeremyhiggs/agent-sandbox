@@ -1,6 +1,13 @@
 import { defaultImage, hasLocalImage } from "../packages/cli/src/build-os.ts";
+import { ROOT } from "../packages/cli/src/paths.ts";
 import { ensureContainerService } from "../packages/cli/src/sandbox.ts";
 import { executable } from "./process.ts";
+
+export function developmentArgs(args: string[]): string[] {
+  return args[0] === "run"
+    ? ["run", `--development-root=${ROOT}`, ...args.slice(1)]
+    : args;
+}
 
 export function requireSmokeHost(): void {
   if (process.platform !== "darwin" || process.arch !== "arm64")

@@ -68,7 +68,7 @@ export { quote, run } from "../../../scripts/process.ts";
 export { ROOT } from "./paths.ts";
 export const CODEX_SQLITE_HOME = "/var/lib/agent-sandbox/codex";
 const CODEX_AUTH_FILE = "auth.json";
-const LABEL = "dev.agent-container.managed";
+export const MANAGED_LABEL = "dev.agent-container.managed";
 export const DEV_FIXTURE_LABEL = "dev.agent-container.development-root";
 const LEGACY_LABEL = "dev.codex-sandbox.managed";
 const REX_SESSION_LABEL = "dev.agent-container.rex-session";
@@ -428,6 +428,7 @@ function requireName(name: string): string {
 }
 export type Options = {
   "mount-git"?: string;
+  "development-root"?: string;
   "project-root"?: string;
   refresh?: boolean;
   "git-name"?: string;
@@ -533,7 +534,9 @@ function gitIdentityEnvironment(
 }
 
 function isManaged(labels?: Labels): boolean {
-  return labels?.[LABEL] === "true" || labels?.[LEGACY_LABEL] === "true";
+  return (
+    labels?.[MANAGED_LABEL] === "true" || labels?.[LEGACY_LABEL] === "true"
+  );
 }
 
 function sandboxLabels(name: string): Labels {
@@ -630,11 +633,11 @@ export function createSandbox(options: Options): string {
   const sharedCodex = options["mount-codex-auth"];
   const container = executable("container");
   const labels: Labels = {
-    [LABEL]: "true",
+    [MANAGED_LABEL]: "true",
     [HERDR_LABEL]: String(options.herdr),
     [CHECKOUT_LABEL]: workdir,
   };
-  const developmentRoot = process.env.AGENT_SANDBOX_DEV_ROOT;
+  const developmentRoot = options["development-root"];
   if (developmentRoot)
     labels[DEV_FIXTURE_LABEL] = realpathSync(developmentRoot);
   if (nested) labels[NESTED_LABEL] = "true";
@@ -1088,6 +1091,7 @@ const STRING_OPTIONS = [
   "image",
   "mount-git",
   "project-root",
+  "development-root",
   "git-name",
   "git-email",
   "home",
@@ -1214,6 +1218,16 @@ export function parseInvocation(input: string[]) {
   if (values.skill) command = "skill";
   if (values.version) command = "version";
   const options = values as Options;
+  if (options["development-root"] !== undefined) {
+    if (
+      command !== "run" ||
+      !options["development-root"] ||
+      !directory(options["development-root"])
+    )
+      throw new Error(
+        "--development-root requires run and an existing directory",
+      );
+  }
   if (options["use-host-login"]) {
     if (
       command !== "run" ||

@@ -184,6 +184,10 @@ captures the selected window and its popovers under
 `.artifacts/screenshots/rex/`. Use English in both apps for the named UI
 checkpoints.
 
+This task uses the palette on the test server and deletes its own sandbox.
+If the task stops before cleanup, delete the demo sandbox by name with
+`agent-sandbox delete --name NAME`.
+
 To record the Rex launch demos, build the base and Codex images. Install the signed Peekaboo
 Bridge and grant it capture permissions. Grant Screen Recording to the terminal.
 Run `mise run demo:rex` for Shell and `mise run demo:rex -- --variant codex`
@@ -220,10 +224,14 @@ mise run cleanup -- --dry-run
 mise run cleanup
 ```
 
-The task removes test sandboxes with this checkout's label and build files.
-It clears unused Agent Sandbox build cache entries. It keeps user sandboxes,
-audit reports, saved Codex handoffs and other cache entries. It does not stop
-the shared builders or clear shared caches.
+The task removes test sandboxes that declare this checkout's label and build files,
+including release archives. Run it only after all tests and release checks end.
+
+It clears unused, unshared Agent Sandbox build cache entries on the local
+builders, including entries from other checkouts of this repo. It keeps OS
+archives if a builder check fails, so the next run can find their cache entries.
+It keeps user sandboxes, audit reports, saved Codex handoffs and other cache
+entries. It does not stop the shared builders.
 
 Add `--image TAG` for each unused versioned image tag you created. The task
 keeps images that other containers use. Delete personal sandboxes with the

@@ -16,7 +16,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { developmentArgs } from "../../../scripts/smoke-preflight.ts";
 import { AGENTS } from "../image/packages.ts";
+import { ROOT } from "./paths.ts";
 import { quote, run } from "./sandbox.ts";
 
 const { values } = parseArgs({ options: { cli: { type: "string" } } });
@@ -35,7 +37,7 @@ function track(name: string): string {
   return name;
 }
 function invoke(args: string[], input?: string) {
-  return execFileSync(binary, [...prefix, ...args], {
+  return execFileSync(binary, [...prefix, ...developmentArgs(args)], {
     cwd: work,
     encoding: "utf8",
     input,
@@ -239,6 +241,7 @@ try {
     [
       ...prefix,
       "run",
+      `--development-root=${ROOT}`,
       "--name",
       failedName,
       "--home",

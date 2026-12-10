@@ -309,11 +309,16 @@ test("only development tasks mark sandboxes for checkout cleanup", () =>
       "--detach",
       "--json",
     ];
-    const ordinary = { ...env };
-    delete ordinary.AGENT_SANDBOX_DEV_ROOT;
+    const ordinary = { ...env, AGENT_SANDBOX_DEV_ROOT: join(root, "deleted") };
     assert.equal(invoke(args, ordinary).status, 0);
-    const marked = invoke(args, { ...env, AGENT_SANDBOX_DEV_ROOT: root });
+    const marked = invoke([...args, "--development-root", root], env);
     assert.equal(marked.status, 0, marked.stderr);
+    const invalid = invoke(
+      [...args, "--development-root", join(root, "missing")],
+      env,
+    );
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stdout, /existing directory/);
     const runs = readFileSync(env.JSON_TEST_LOG!, "utf8")
       .trim()
       .split("\n")

@@ -162,7 +162,6 @@ run = [
 ]
 
 [tasks."test:nested"]
-env = { AGENT_SANDBOX_DEV_ROOT = "{{config_root}}" }
 description = "Build and run rootless Podman and Compose fixtures, including host port forwarding"
 alias = "smoke:nested"
 run = "node packages/cli/src/smoke-nested.ts"
@@ -204,18 +203,15 @@ description = "Verify and execute the downloaded native archive without rebuildi
 run = "node scripts/check-package.ts"
 
 [tasks."test:package:live"]
-env = { AGENT_SANDBOX_DEV_ROOT = "{{config_root}}" }
 description = "Build a matching Apple Container image and smoke test the packaged executable"
 depends = ["package"]
 run = "node scripts/check-package.ts --live"
 
 [tasks."test:smoke:cli"]
-env = { AGENT_SANDBOX_DEV_ROOT = "{{config_root}}" }
 description = "Exercise persistent lifecycle, terminals, opt-in mounts, and isolated host hc"
 run = "node packages/cli/src/smoke.ts"
 
 [tasks."smoke:cli"]
-env = { AGENT_SANDBOX_DEV_ROOT = "{{config_root}}" }
 description = "Test the installed CLI from a separate linked worktree and verify hc integration"
 hide = true
 run = "node packages/cli/src/smoke.ts --cli agent-sandbox"
@@ -231,29 +227,24 @@ alias = "smoke:context:ci"
 run = "node packages/cli/src/smoke-context.ts docker"
 
 [tasks."test:smoke:herdr"]
-env = { AGENT_SANDBOX_DEV_ROOT = "{{config_root}}" }
 description = "Check sandbox space/tab adoption using a hidden Herdr app and isolated Core"
 alias = "smoke:herdr"
 run = "node packages/herdr/smoke.ts"
 
 [tasks."test:smoke:rex"]
-env = { AGENT_SANDBOX_DEV_ROOT = "{{config_root}}" }
 description = "Check sandbox lifecycle and terminal input/output on an isolated local Rex server"
 alias = "smoke:rex"
 run = "node packages/rex/smoke.ts"
 
 [tasks."screenshots:herdr"]
-env = { AGENT_SANDBOX_DEV_ROOT = "{{config_root}}" }
 description = "Capture the checkout picker and lifecycle confirmations in an isolated Herdr window"
 run = "node packages/herdr/screenshots.ts"
 
 [tasks."screenshots:rex"]
-env = { AGENT_SANDBOX_DEV_ROOT = "{{config_root}}" }
 description = "Capture the checkout picker and lifecycle confirmations in a Rex test window"
 run = "node packages/rex/screenshots.ts"
 
 [tasks."demo:rex"]
-env = { AGENT_SANDBOX_DEV_ROOT = "{{config_root}}" }
 description = "Record a sandbox launch in a disposable Rex server and window"
 tools = { "github:openclaw/Peekaboo" = { version = "4.9.10", asset_pattern = "peekaboo-macos-universal.tar.gz", os = [
   "macos",

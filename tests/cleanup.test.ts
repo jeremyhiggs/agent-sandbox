@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEV_FIXTURE_LABEL } from "../packages/cli/src/sandbox.ts";
 import {
+  appleCacheRecords,
+  appleImageInUse,
   cacheIds,
+  dockerCacheRecords,
   type Guest,
   generatedArtifacts,
   ownedGuests,
@@ -49,6 +52,69 @@ test("cleanup keeps shared, in-use and unrelated BuildKit records", () => {
   ];
   assert.deepEqual(cacheIds(records, [archive]), ["owned1", "owned2"]);
   assert.deepEqual(cacheIds(records), ["owned1"]);
+});
+
+test("cache inventories tolerate missing descriptions and empty lists", () => {
+  const archive = `os-arm64-${"d".repeat(64)}.tar.gz`;
+  assert.deepEqual(appleCacheRecords("null"), []);
+  assert.deepEqual(
+    cacheIds(
+      appleCacheRecords('[{"id":"unknown","inUse":false,"shared":false}]'),
+      [archive],
+    ),
+    [],
+  );
+  const docker = dockerCacheRecords(
+    [
+      JSON.stringify({
+        ID: "owned",
+        Description: "RUN node /opt/agent-sandbox/install.ts",
+        Reclaimable: true,
+        Shared: false,
+      }),
+      JSON.stringify({
+        ID: "unknown",
+        Description: "RUN node /opt/agent-sandbox/install.ts",
+        Reclaimable: true,
+      }),
+      JSON.stringify({ ID: "missing", Reclaimable: true, Shared: false }),
+    ].join("\n"),
+  );
+  assert.deepEqual(cacheIds(docker, [archive]), ["owned"]);
+});
+
+test("Apple image cleanup protects aliases and variant digests", () => {
+  const image = {
+    configuration: {
+      name: "docker.io/library/agent-sandbox:base",
+      descriptor: { digest: "sha256:index" },
+    },
+    variants: [{ digest: "sha256:arm" }],
+  };
+  const guest = (reference?: string, digest?: string): Guest => ({
+    configuration: {
+      id: "fixture",
+      image: { reference, descriptor: { digest } },
+    },
+    status: { state: "stopped" },
+  });
+  assert.ok(
+    appleImageInUse(
+      [guest("library/agent-sandbox:base@sha256:index", "sha256:other")],
+      image,
+    ),
+  );
+  assert.ok(
+    appleImageInUse([guest("agent-sandbox:other", "sha256:arm")], image),
+  );
+  assert.ok(
+    appleImageInUse([guest("agent-sandbox:other", "sha256:index")], image),
+  );
+  assert.ok(appleImageInUse([guest("unknown")], image));
+  assert.equal(
+    appleImageInUse([guest("agent-sandbox:other", "sha256:other")], image),
+    false,
+  );
 });
 
 test("cleanup keeps audit evidence and retained worktree handoffs", () => {
