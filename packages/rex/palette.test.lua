@@ -1,8 +1,9 @@
 -- Test picker steps without Rex or a live container.
 local palette = rex and rex.args and rex.args.palette or arg[1]
-local actions, steps, calls, children, queued = {}, {}, {}, {}, {}
+local actions, steps, calls, queued = {}, {}, {}, {}
 local local_endpoint = "unix:///fixture/rex.sock"
 local remote_context = false
+local fail_discovery = false
 local client =
   { client_id = "fixture-client", origin = "palette", session_id = "fixture-session", block_id = "fixture-block" }
 local function reply(data)
@@ -49,15 +50,7 @@ rex = {
       return value
     end,
   },
-  exec = setmetatable({
-    start = function(argv, opts)
-      assert(opts.detach and opts.env.REX_SERVER == local_endpoint)
-      assert(argv[1] == "/fixture/rex" and argv[4] == local_endpoint and argv[6] == client.client_id)
-      assert(argv[9]:find("client.palette.toggle", 1, true))
-      children[#children + 1] = argv
-      return {}
-    end,
-  }, {
+  exec = setmetatable({}, {
     __call = function(_, argv, opts)
       if argv[1] == "/fixture/rex" then
         assert(remote_context and argv[3] == "whoami" and opts.env.REX_SERVER == false)
@@ -80,6 +73,10 @@ rex = {
           },
         })
       elseif argv[2] == "palette-checkouts" then
+        if fail_discovery then
+          fail_discovery = false
+          return { timed_out = true }
+        end
         return reply({
           root = option(argv, "--project-root=") or "/home",
           checkouts = {
@@ -124,7 +121,7 @@ rex = {
   },
   client = {
     queue = function(action, args)
-      assert(action == "session.select" and args.session_id == "new-session")
+      assert(action == "client.palette.toggle" or (action == "session.select" and args.session_id == "new-session"))
       queued[#queued + 1] = action
     end,
   },
@@ -132,7 +129,7 @@ rex = {
 
 dofile(palette)("/fixture/agent-sandbox", "/fixture/rex")
 local function invoke(verb, prompts, context)
-  steps, calls, children, queued = prompts, {}, {}, {}
+  steps, calls, queued = prompts, {}, {}
   local result = actions["agent_sandbox_" .. verb](context or client)
   assert(#steps == 0, "Unconsumed prompts")
   return result
@@ -179,14 +176,14 @@ local function launch_args()
 end
 -- Back opens the same client's local palette. A remote context does not expose its checkout.
 invoke("launch", { pick(programs, back, palette_title) })
-assert(#children == 1 and #mutations() == 0)
+assert(#queued == 1 and queued[1] == "client.palette.toggle" and #mutations() == 0)
 remote_context = true
 invoke(
   "launch",
   { pick(programs, back, palette_title) },
   { server = "remote", client_id = client.client_id, origin = client.origin }
 )
-assert(#children == 1 and #mutations() == 0)
+assert(#queued == 1 and queued[1] == "client.palette.toggle" and #mutations() == 0)
 assert(option(calls[1], "--mount-git=") == nil)
 remote_context = false
 
@@ -207,6 +204,30 @@ assert(calls[2][2] == "palette-checkouts" and calls[2][4] == nil)
 assert(calls[3][4] == "--refresh" and calls[3][5] == nil)
 assert(calls[4][4] == "--project-root=/work")
 assert(calls[5][4] == "--project-root=/work" and calls[5][5] == "--refresh")
+assert(#mutations() == 0)
+
+-- A failed refresh or folder change leaves the current list and root intact.
+invoke("launch", {
+  pick(programs, "shell", palette_title),
+  pick("Launch Shell", "checkout", "Back"),
+  pick(first, "load", "Back"),
+  state_step("Choose project", "refresh", function()
+    fail_discovery = true
+  end),
+  state_step("Project discovery failed — retry or choose a path", "root", function(items)
+    check(items, "root", "subtitle", "/home")
+    check(items, "/work/other", "title", "work/other")
+    fail_discovery = true
+  end),
+  input("Search folder on the Rex host", "/work"),
+  state_step("Project discovery failed — retry or choose a path", "refresh", function(items)
+    check(items, "root", "subtitle", "/home")
+  end),
+  pick("Choose project", back, "Back"),
+  pick(first, back, "Back"),
+  pick("Launch Shell", nil, "Back"),
+})
+assert(calls[4][4] == "--project-root=/work" and calls[5][4] == "--refresh")
 assert(#mutations() == 0)
 
 -- Stale checkout selection never launches a sandbox.
@@ -369,7 +390,7 @@ local no_client_step = state_step(programs, nil, function(items)
   end
 end)
 invoke("launch", { no_client_step }, { session_id = client.session_id, block_id = client.block_id })
-assert(#mutations() == 0 and #children == 0)
+assert(#mutations() == 0 and #queued == 0)
 
 -- Clear a saved login file, then require a new one to launch.
 invoke("launch", {
@@ -390,7 +411,7 @@ invoke("stop", {
   pick("Stop back?", back, "Back"),
   pick("Stop Agent Sandbox", back, palette_title),
 })
-assert(#mutations() == 0 and #children == 1)
+assert(#mutations() == 0 and #queued == 1 and queued[1] == "client.palette.toggle")
 invoke("start", { pick("Start Agent Sandbox", back, palette_title) })
-assert(#mutations() == 0 and #children == 1)
+assert(#mutations() == 0 and #queued == 1 and queued[1] == "client.palette.toggle")
 print("Rex palette Back, refresh scopes, retained values and lifecycle boundaries passed")

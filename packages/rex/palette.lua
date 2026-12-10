@@ -70,24 +70,9 @@ return function(launcher, rex_cli)
     return answer(rex.ui.pick({ title = title, placeholder = placeholder, items = choices }))
   end
 
-  local function back_to_palette(ctx, env)
-    if not ctx.client_id then
-      return
-    end
-    -- Wait for the native picker to close before opening the next one.
-    local child, err = rex.exec.start({
-      rex_cli,
-      "--autostart=false",
-      "-S",
-      env.REX_SERVER,
-      "-C",
-      ctx.client_id,
-      "do",
-      "-e",
-      'rex.sleep(0.25); return rex.call("client.perform", {client_id=rex.client_id, action="client.palette.toggle"})',
-    }, { env = env, detach = true, stdout = false, stderr = false, timeout = 10 })
-    if not child then
-      error(err or "Could not reopen the Rex command palette.", 0)
+  local function back_to_palette(ctx)
+    if ctx.client_id then
+      rex.client.queue("client.palette.toggle")
     end
   end
 
@@ -140,14 +125,14 @@ return function(launcher, rex_cli)
     })
   end
 
-  local function complete(ctx, result, title, env)
+  local function complete(ctx, result, title)
     if ctx.client_id and (ctx.origin == "palette" or ctx.origin == "key") then
       local selected = rex.ui.pick({
         title = title,
         items = { { id = back, title = "Back to command palette" }, { id = "done", title = "Done" } },
       })
       if selected == back then
-        back_to_palette(ctx, env)
+        back_to_palette(ctx)
       elseif result.rex_session then
         rex.client.queue("session.select", { session_id = result.rex_session })
       end
@@ -184,15 +169,20 @@ return function(launcher, rex_cli)
   local function choose_checkout(context, state, env)
     local current = type(context.checkout) == "string" and context.checkout or nil
     local checkout_error
-    local function load_projects(refresh)
+    local function load_projects(refresh, root)
       local argv = { launcher, "palette-checkouts", "--json" }
-      if state.root then
-        argv[#argv + 1] = "--project-root=" .. state.root
+      if root then
+        argv[#argv + 1] = "--project-root=" .. root
       end
       if refresh then
         argv[#argv + 1] = "--refresh"
       end
-      state.listing = request(argv, env, 30)
+      local ok, listing = pcall(request, argv, env, 30)
+      if ok then
+        state.root, state.listing = root, listing
+      else
+        checkout_error = "Project discovery failed — retry or choose a path"
+      end
     end
 
     while true do
@@ -234,14 +224,13 @@ return function(launcher, rex_cli)
       elseif choice == "clear" then
         return false
       elseif choice == "load" then
-        load_projects(false)
+        load_projects(false, state.root)
       elseif choice == "refresh" then
-        load_projects(true)
+        load_projects(true, state.root)
       elseif choice == "root" then
         local root = enter_path("Search folder on the Rex host", "Find checkouts", state.root)
         if root then
-          state.root = root
-          load_projects(false)
+          load_projects(false, root)
         end
       else
         local path = choice
@@ -322,7 +311,7 @@ return function(launcher, rex_cli)
           return
         end
         if program == back then
-          back_to_palette(ctx, env)
+          back_to_palette(ctx)
           return
         end
         if program ~= previous_program then
@@ -441,7 +430,7 @@ return function(launcher, rex_cli)
         local caption = #items == 0 and ("No " .. state .. " Rex sandboxes") or title .. " Agent Sandbox"
         local name = pick(caption, items, ctx.client_id and "Back to command palette" or nil)
         if name == back then
-          back_to_palette(ctx, env)
+          back_to_palette(ctx)
           return
         elseif name == nil then
           return
@@ -467,7 +456,7 @@ return function(launcher, rex_cli)
         end
         if confirmed then
           local completed = verb == "start" and "Started sandbox " or "Stopped sandbox "
-          return complete(ctx, request(argv, env, 300), completed .. name, env)
+          return complete(ctx, request(argv, env, 300), completed .. name)
         end
       end
     end)

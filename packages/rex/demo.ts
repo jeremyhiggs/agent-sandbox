@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { quote } from "../../scripts/process.ts";
@@ -75,13 +75,10 @@ const work = join(root, "sample-api");
 const config = join(root, "init.lua");
 const launcher = join(root, "agent-sandbox");
 const recording = join(root, "live.mov");
-const output = join(
-  ROOT,
-  variant === "shell"
-    ? "docs/images/rex-sandbox-demo.mp4"
-    : "docs/images/rex-sandbox-codex.mp4",
-);
 const screenshot = join(root, "launch.png");
+const interruption = new AbortController();
+const sleep = (ms: number) =>
+  delay(ms, undefined, { signal: interruption.signal });
 const rex = (...args: string[]) =>
   run(binary, ["--autostart=false", "-S", endpoint, ...args]);
 const request = (...args: string[]) => JSON.parse(rex(...args, "--json"));
@@ -105,7 +102,15 @@ async function stop(child?: ChildProcess) {
     return;
   const exited = once(child, "exit");
   child.kill();
-  await exited;
+  await Promise.race([exited, delay(3000, undefined, { ref: false })]);
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill("SIGKILL");
+    await Promise.race([exited, delay(3000, undefined, { ref: false })]);
+    assert.ok(
+      child.exitCode !== null || child.signalCode !== null,
+      "Fixture process did not stop.",
+    );
+  }
 }
 type Window = {
   window_id: number;
@@ -132,9 +137,15 @@ let desktop: ChildProcess | undefined;
 let recorder: ChildProcess | undefined;
 let saved = false;
 let locked = false;
+const interrupt = () => {
+  interruption.abort();
+  recorder?.kill();
+};
 try {
   mkdirSync(lock, { mode: 0o700 });
   locked = true;
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
   console.log(`Demo fixture: ${root}`);
   for (const folder of [work, join(root, "home"), join(root, "runtime/rex")])
     mkdirSync(folder, { recursive: true });
@@ -162,6 +173,7 @@ try {
     "--log-level",
     "error",
   ]);
+  await once(server, "spawn");
   await waitFor("isolated Rex socket", () => existsSync(socket));
   const identity = request("whoami");
   assert.equal(identity.endpoint, endpoint);
@@ -230,6 +242,7 @@ try {
       XDG_RUNTIME_DIR: join(root, "runtime"),
     },
   );
+  await once(desktop, "spawn");
   const client = await waitFor("disposable Rex client", () =>
     request("client", "ls").clients.find(
       (entry: { principal?: { pid: number }; info?: { kind: string } }) =>
@@ -343,6 +356,8 @@ try {
     recording,
   ]);
   const complete = once(recorder, "exit");
+  void complete.catch(() => {});
+  await once(recorder, "spawn");
   const started = Date.now();
   await sleep(1800);
   assert.equal(recorder.exitCode, null, "Screen recording failed to start.");
@@ -385,7 +400,10 @@ try {
   );
   const container = await waitFor(
     "running sandbox",
-    () => guest()?.status.state === "running" && guest(),
+    () => {
+      const entry = guest();
+      return entry?.status.state === "running" && entry;
+    },
     30_000,
   );
   const session =
@@ -427,6 +445,13 @@ try {
   assert.ok(elapsed < 60, "The demo exceeded the recording time.");
   const [code] = await complete;
   assert.equal(code, 0);
+  interruption.signal.throwIfAborted();
+  // The recording may include an overlapping window. Keep it outside Git for review.
+  const review = mkdtempSync("/tmp/agent-demo-review-");
+  const output = join(
+    review,
+    variant === "shell" ? "rex-sandbox-demo.mp4" : "rex-sandbox-codex.mp4",
+  );
   run("ffmpeg", [
     "-loglevel",
     "error",
@@ -451,12 +476,11 @@ try {
     "-an",
     output,
   ]);
-  copyFileSync(
-    screenshot,
-    join(ROOT, `docs/images/rex-sandbox-${variant}.png`),
-  );
+  copyFileSync(screenshot, join(review, `rex-sandbox-${variant}.png`));
   saved = true;
-  console.log(`Demo saved: ${output}`);
+  console.log(
+    `Review the full video and screenshot before copying to docs/images: ${review}`,
+  );
 } finally {
   try {
     await stop(recorder);
@@ -471,11 +495,19 @@ try {
           sandbox.configuration.id,
         ]);
     } finally {
-      await stop(desktop);
-      await stop(server);
-      if (locked) rmSync(lock, { recursive: true, force: true });
-      if (saved) rmSync(root, { recursive: true, force: true });
-      else console.error(`Inspect the failed capture at ${root}.`);
+      try {
+        await stop(desktop);
+      } finally {
+        try {
+          await stop(server);
+        } finally {
+          process.removeListener("SIGINT", interrupt);
+          process.removeListener("SIGTERM", interrupt);
+          if (locked) rmSync(lock, { recursive: true, force: true });
+          if (saved) rmSync(root, { recursive: true, force: true });
+          else console.error(`Inspect the failed capture at ${root}.`);
+        }
+      }
     }
   }
 }

@@ -191,10 +191,12 @@ If the task stops before cleanup, delete the demo sandbox by name with
 To record the Rex launch demos, build the base and Codex images. Install the signed Peekaboo
 Bridge and grant it capture permissions. Grant Screen Recording to the terminal.
 Run `mise run demo:rex` for Shell and `mise run demo:rex -- --variant codex`
-for Codex. Leave the demo window in front. Each task records a live launch in a
+for Codex. Hide personal windows and notifications. This task records the screen
+region around the demo window, including any overlapping windows. It uses a
 separate Rex app, server and sample checkout. The Codex demo disables host login
-before launch. The task saves a video and launch menu screenshot under
-`docs/images/` and deletes its sandbox.
+before launch. The task saves the video and screenshot in a private temporary
+folder and deletes its sandbox. Review the full video and screenshot before
+copying them to `docs/images/`.
 
 ## Codex lifecycle
 

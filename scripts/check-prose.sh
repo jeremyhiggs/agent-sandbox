@@ -37,7 +37,7 @@ cp .vale/views/SourceComments.yml "$scratch/styles/config/views/"
 rm -rf "$cache/styles"
 mv "$scratch/styles" "$cache/styles"
 
-git ls-files --cached --others --exclude-standard -z -- '*.md' '*.ts' '*.js' '*.lua' '*.yml' '*.yaml' '*.toml' ':!**/pnpm-lock.yaml' ':!.mise/locks/**' |
+git ls-files --cached --others --exclude-standard -z -- '*.md' '*.ts' '*.js' '*.lua' '*.yml' '*.yaml' '*.toml' ':(exclude,glob)**/pnpm-lock.yaml' ':!.mise/locks/**' |
   while IFS= read -r -d '' file; do
     if [[ -f "$file" ]]; then printf '%s\0' "$file"; fi
   done | xargs -0 vale --no-global --output=line
