@@ -183,11 +183,13 @@ captures the selected window and its popovers under
 `.artifacts/screenshots/rex/`. Use English in both apps for the named UI
 checkpoints.
 
-To record the Rex launch demo, build the base image. Install the signed Peekaboo
+To record the Rex launch demos, build the base and Codex images. Install the signed Peekaboo
 Bridge and grant it capture permissions. Grant Screen Recording to the terminal.
-Run `mise run demo:rex` and leave the demo window in front.
-The task uses a separate Rex app, server and checkout. It saves
-`docs/images/rex-sandbox-demo.mp4` and deletes the demo sandbox.
+Run `mise run demo:rex` for Shell and `mise run demo:rex -- --variant codex`
+for Codex. Leave the demo window in front. Each task records a live launch in a
+separate Rex app, server and sample checkout. The Codex demo disables host login
+before launch. The task saves a video and launch menu screenshot under
+`docs/images/` and deletes its sandbox.
 
 ## Codex lifecycle
 

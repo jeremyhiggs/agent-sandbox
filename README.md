@@ -2,7 +2,7 @@
 
 Run Codex, Claude Code, OpenCode, Antigravity or Bash in a persistent Linux
 sandbox on an Apple silicon Mac. Each sandbox keeps its tools and files until
-you delete it. Host files and credentials are not shared by default.
+you delete it. CLI launches share no host files or credentials by default.
 
 See what changed in [0.4.0](CHANGELOG.md).
 
@@ -50,11 +50,13 @@ Omit `--agent` to open Bash. If the image is missing, the first launch builds it
 Each sandbox defaults to 4 CPUs and 4 GB RAM. Choose resources and mounts at creation.
 
 In Rex or Herdr, search for **Launch Agent Sandbox…**. Choose an agent and
-whether to share a checkout. Use **Start Agent Sandbox…** and **Stop Agent Sandbox…**
+whether to share a checkout. Rex uses your host login for agents by default;
+select **Disable host login in agent** to sign in inside the sandbox. Use
+**Start Agent Sandbox…** and **Stop Agent Sandbox…**
 to manage existing sandboxes. See the [palette guide](docs/usage.md#command-palettes).
 For CLI launches, choose either `--rex` or `--herdr`.
 
-[Watch a sandbox launch in Rex (video)](docs/images/rex-sandbox-demo.mp4).
+Watch a Rex launch: [Shell](docs/images/rex-sandbox-demo.mp4) or [Codex](docs/images/rex-sandbox-codex.mp4).
 
 ## Choose what to share
 

@@ -60,28 +60,35 @@ Install Agent Sandbox first. Then register the [Rex](#configure-rex) or [Herdr](
 
 ### Launch and choose a checkout
 
-Search the command palette for **Launch Agent Sandbox…**. Choose a program,
-name and checkout. Use **Back** to return to an earlier step or the command palette.
+Search the command palette for **Launch Agent Sandbox…**. In Rex, choose a
+program and then a launch action. Change the sandbox name or initial prompt as
+needed. **Back** returns to the previous palette.
+
+![Rex Shell launch options](images/rex-sandbox-shell.png)
+
+![Rex Codex launch options](images/rex-sandbox-codex.png)
+
+Rex uses the host login for agents by default. Select **Disable host login in
+agent** to sign in inside the sandbox. Claude Code and OpenCode require a
+login file before launching with host login. See [authentication](sharing.md).
 
 ![Herdr launch form](images/herdr-sandbox-launch.png)
 
-- Select **Use current checkout** when the active local pane or space is in the
-  project you want to share.
+- In Rex, select **Launch with current checkout** to share the active project
+  read/write, or **Choose another checkout…** to select a different project.
+  Herdr offers **Use current checkout** in its launch form.
 - Select **Enter checkout path…** in Rex or **Choose checkout folder…** in Herdr
   when you know the folder you want to share.
 - Select **Load projects…** to search your home directory. Filter the list or
   choose **Change search folder…**. Select **Refresh projects** to rescan.
   Discovery also works without a focused pane, including in Rex on mobile.
-- Choose **Without a checkout** to work in the guest's own filesystem.
-
-![Rex checkout prompt with current checkout, manual path entry, project discovery, and a launch without sharing](images/rex-sandbox-checkout.png)
+- Launch without a checkout to work in the guest's own filesystem.
 
 The search finds linked worktrees and nested checkouts that stand alone. It skips broken repos, folders it cannot read, submodules, hidden folders, and common build and dependency folders. The default home search skips `Library`.
 
 ![Herdr Git checkout picker with a filter and controls to change the search folder](images/herdr-project-picker.png)
 
-Shared checkouts are writable. If you select **Use existing host login**, Claude
-Code and OpenCode require a private login file. See [authentication](sharing.md).
+Shared checkouts are writable. Herdr offers **Use existing host login** as an option.
 Herdr shows **Launching…** while the first image builds.
 
 ### Start or stop a sandbox
