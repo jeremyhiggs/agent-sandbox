@@ -1,32 +1,21 @@
 # Base image
 
 Agent sandbox uses Wolfi Linux for every image. Use mise for language tools
-and APK for system libraries, compilers and headers. This guide covers dependency
-setup and compatibility limits; see [reproducibility](reproducibility.md) for
-image locks and [verification](verification.md) for checks.
+and APK for system libraries, compilers and headers. See [locks](reproducibility.md) and [checks](verification.md) for how we build and test the images.
 
 ## Why Wolfi
 
-Wolfi provides a glibc-based environment for the bundled Linux agent CLIs and
-browser. Its packages are assembled with apko and pinned by architecture in
-`packages/cli/image/apko.lock.json`. The image checks enforce the package inventory, tool
-versions and the OpenSSH minimum version.
+Wolfi uses glibc for the Linux CLIs and browser. Apko builds the image. Each platform has pins in `packages/cli/image/apko.lock.json`. Tests check the package list, tool versions and the lowest allowed OpenSSH version.
 
-Glibc helps with common prebuilt Linux tools, but does not guarantee compatibility
-with every binary or library layout. See [Chainguard's libc explanation](https://www.chainguard.dev/docs/chainguard/containers/concepts/glibc-vs-musl).
+Glibc helps run prebuilt Linux tools. It cannot make every binary or library work. Read [how glibc and musl differ](https://www.chainguard.dev/docs/chainguard/containers/concepts/glibc-vs-musl).
 
-Wolfi is the only supported base. The distribution determines guest package
-compatibility; [mount settings](sharing.md#available-mounts) determine access to
-host files. Distribution choice alone does not establish host isolation or
-complete vulnerability coverage.
+Wolfi is the only supported base. [Mount options](sharing.md#available-mounts)
+determine guest access to host files.
 
 ## Add repository dependencies
 
-The shared images omit npm, npx, compilers, make and development headers. Install
-what a repository needs inside its sandbox. Review its mise configuration before
-trusting it; the image does not automatically trust configs or run their hooks.
-
-For example:
+The shared images omit npm, npx, compilers, make and development headers.
+Install the tools your repo needs inside the guest. For a Python and Go repo, use a config like this:
 
 ```toml
 [tools]
@@ -41,7 +30,7 @@ go = "1"
 run = ["python --version", "go version"]
 ```
 
-Run the language tool setup inside the guest:
+Read the repo's Mise config before you trust it. The image does not trust configs or run their hooks on its own. Run these in the guest:
 
 ```sh
 mise trust
@@ -60,15 +49,10 @@ container exec --user 0 feature apk add build-base openssl-dev
 In a root sandbox created with `--no-nested-containers`, you can run
 `mise bootstrap packages apply --manager apk` from the trusted repository to
 apply its `[bootstrap.packages]`. The APK manager uses the guest's configured
-Wolfi repositories, so package names must match Wolfi. Guest packages survive
-stop/start and disappear when the sandbox is deleted, except for files written
-to a shared host directory.
+Wolfi repositories, so package names must match Wolfi. Guest packages survive stop and start. When you delete the guest, it loses those packages but keeps files in shared host folders.
 
 Mise uses its own [tool backends](https://mise.jdx.dev/dev-tools/backends/).
-Precompiled tools often avoid compiler dependencies; source builds and native
-extensions still need the relevant libraries and headers. See the
-[APK bootstrap manager](https://mise.jdx.dev/bootstrap/packages/apk.html) and
-[Python installation options](https://mise.jdx.dev/lang/python.html#how-mise-installs-python).
+Prebuilt tools often need no compiler. Source builds and native extensions need the right headers and libraries. See how Mise [uses APK](https://mise.jdx.dev/bootstrap/packages/apk.html) and [installs Python](https://mise.jdx.dev/lang/python.html#how-mise-installs-python).
 
 ## Find packages
 
@@ -85,7 +69,7 @@ Names can differ from other distributions: Ninja is `ninja-build`, and Chrome
 uses `libnss` rather than the metadata-only `nss` package. Common build packages
 include `build-base`, `cmake`, `pkgconf`, `openssl-dev` and `zlib-dev`. Check their
 available versions and dependencies rather than relying on catalogue counts.
-See [Wolfi's package guide](https://www.chainguard.dev/docs/open-source/wolfi#find-wolfi-packages).
+Read the [Wolfi guide](https://www.chainguard.dev/docs/open-source/wolfi#find-wolfi-packages). It shows how to find packages.
 
 ## Compatibility limits
 
@@ -100,6 +84,4 @@ See [Wolfi's package guide](https://www.chainguard.dev/docs/open-source/wolfi#fi
   inventory guarantee. Image rebuilds also depend on pinned artifacts remaining
   available; see [rebuild limits](reproducibility.md#limits).
 
-A clean vulnerability scan covers its recognized inventory and advisory feeds.
-It does not certify every binary or establish that one distribution is always
-safer than another.
+A clean scan covers the known package list and advisory feeds. It cannot certify every binary or prove one Linux base safer than another.

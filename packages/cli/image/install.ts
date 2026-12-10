@@ -117,7 +117,7 @@ for (const tool of [dependency])
 await install("hc", "/usr/local/bin", ["herdr-core"]);
 symlinkSync("herdr-core", "/usr/local/bin/hc");
 await withVerifiedArchive("passt", locks.passt[arch], ".deb", (archive) => {
-  // Extract the networking executable only. Do not install Debian packages or scripts.
+  // Unpack only the network tool. Do not install Debian packages or scripts.
   const data = execFileSync("bsdtar", ["-xOf", archive, "data.tar.xz"]);
   const passt = execFileSync("bsdtar", ["-xOf", "-", "./usr/bin/passt"], {
     input: data,

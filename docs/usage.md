@@ -1,133 +1,122 @@
 # Usage and installation details
 
-Use this guide for command behavior and output. For the first build and launch,
-see the [README](../README.md). For file access and host supervision, see
-[sharing](sharing.md) and [Herdr](herdr.md).
+For a quick start, see the [README](../README.md). For host access, see
+[sharing](sharing.md). For supervision, see [Herdr](herdr.md) and [Rex](#rex-supervision).
 
 - [Installation](#installation)
 - [Command palettes](#command-palettes)
 - [Create and use a sandbox](#create-and-use-a-sandbox)
+- [Rex supervision](#rex-supervision)
 - [Structured output](#structured-output)
 - [Stop, restart, and delete](#stop-restart-and-delete)
 - [Images](#images)
 - [Google Antigravity](#google-antigravity)
-- [Repository mise configuration](#repository-mise-configuration)
 
 ## Installation
 
-`mise run install` copies the runtime, image recipes, locks and bundled guidance
-to `~/.local/share/agent-sandbox`, and installs `~/.local/bin/agent-sandbox`.
-Keep that bin directory on `PATH`. The source checkout can move or be removed;
-re-run installation after updating the source.
-
-The launcher uses its copied mise pins and restores the caller's working
-directory. Node and Apple's CLI remain managed by mise; installation does not
-copy their executables. It trusts the copied `mise.toml` and refuses to replace
-an unrelated command or runtime directory. Keep project files elsewhere.
-
-From another directory, or with custom destinations:
+Install the macOS arm64 release using global Mise:
 
 ```sh
-mise -C /path/to/agent-sandbox run install
-mise run install -- --bin-dir /path/to/bin --install-dir /path/to/runtime
-agent-sandbox --version
-agent-sandbox --help
-agent-sandbox --skill
+mise use -g github:jeremyhiggs/agent-sandbox@0.4.0
+mise x -- agent-sandbox --version
 ```
 
-`--skill` prints bundled workflow guidance without a separate skill installation.
-The CLI version and the image's tool versions are independent.
+Activate Mise or add its shims to `PATH`. To switch versions, run `mise use -g`
+with the desired version and repeat palette registration.
+
+Mise keeps the binary and its assets together. The binary includes Node.js and the CLI. Commands that need the container tools use the release's locked Mise config. They keep your working folder. Builds write to `~/Library/Caches/agent-sandbox/build`.
+
+### Manual release installation
+
+Get the macOS arm64 archive and `SHA256SUMS` from [GitHub Releases](https://github.com/jeremyhiggs/agent-sandbox/releases). Both must have the same version. Check the hash before you unpack or run it:
+
+```sh
+shasum -a 256 -c SHA256SUMS
+tar -xzf agent-sandbox-0.4.0-macos-arm64.tar.gz
+./agent-sandbox-0.4.0-macos-arm64/agent-sandbox --version
+```
+
+Keep the extracted directory together. Add it to `PATH` or use the executable's
+absolute path. You still need Mise and Git. Install on the Apple silicon Mac
+running the sandboxes. Remote-host provisioning is not supported.
+
+### Build from source for development
+
+Clone the repo. Read its Mise config, then build the same archive as CI:
+
+```sh
+mise trust
+mise install
+mise run setup
+mise run package
+```
+
+The archive and `SHA256SUMS` are in `.artifacts/release/`. Follow the manual
+installation steps above. Use `mise run test:package` to verify it.
 
 ## Command palettes
 
-Run `mise run install` before configuring the [Rex](#configure-rex) or
-[Herdr](#configure-herdr) palette.
+Install Agent Sandbox first. Then register the [Rex](#configure-rex) or [Herdr](#configure-herdr) palette.
 
 ### Launch and choose a checkout
 
-Search the command palette for **Launch Agent Sandbox…**. Choose a program,
-name the sandbox, and choose whether to share a Git checkout. Rex asks about
-the checkout first. Herdr presents the options in one form.
-[Herdr launch form](images/herdr-sandbox-launch.png)
+Search the command palette for **Launch Agent Sandbox…**. In Rex, choose a
+program and then a launch action. Change the sandbox name or initial prompt as
+needed. **Back** returns to the previous palette.
 
-- Select **Use current checkout** when the active local pane or space is in the
-  project you want to share.
+![Rex Shell launch options](images/rex-sandbox-shell.png)
+
+![Rex Codex launch options](images/rex-sandbox-codex.png)
+
+Rex uses the host login for agents by default. Select **Disable host login in
+agent** to sign in inside the sandbox. Claude Code and OpenCode require a
+login file before launching with host login. See [authentication](sharing.md).
+
+![Herdr launch form](images/herdr-sandbox-launch.png)
+
+- In Rex, select **Launch with current checkout** to share the active project
+  read/write, or **Choose another checkout…** to select a different project.
+  Herdr offers **Use current checkout** in its launch form.
 - Select **Enter checkout path…** in Rex or **Choose checkout folder…** in Herdr
   when you know the folder you want to share.
-- Select **Load projects…** to search the host's home directory. Filter the
-  list or use **Change search folder…** to search elsewhere. Manual selection
-  and discovery also work without a focused pane, including in Rex on mobile.
-- Choose **Launch without a checkout** in Rex or **Without a checkout** in Herdr
-  to work in the guest's own filesystem.
+- Select **Load projects…** to search your home directory. Filter the list or
+  choose **Change search folder…**. Select **Refresh projects** to rescan.
+  Discovery also works without a focused pane, including in Rex on mobile.
+- Launch without a checkout to work in the guest's own filesystem.
 
-![Rex checkout prompt with current checkout, manual path entry, project discovery, and a launch without sharing](images/rex-sandbox-checkout.png)
-
-Discovery includes linked Git worktrees and independent nested checkouts. It
-skips unreadable or broken repositories, Git submodules, hidden folders, and
-common build and dependency folders. It skips `Library` when searching the
-default home folder.
+The search finds linked worktrees and nested checkouts that stand alone. It skips broken repos, folders it cannot read, submodules, hidden folders, and common build and dependency folders. The default home search skips `Library`.
 
 ![Herdr Git checkout picker with a filter and controls to change the search folder](images/herdr-project-picker.png)
 
-Shared checkouts are read/write. Choose **Use existing host login** separately
-for any agent. Claude Code and OpenCode ask for a private login file. Launch opens
-the workload in a dedicated Rex session or Herdr space. See
-[file sharing and authentication](sharing.md).
-
-![Herdr Claude Code launch form with the optional host login selected and a sample private login-file path](images/herdr-claude-login.png)
-
-The launcher starts the Apple Container service when needed and builds a missing
-bundled image before it creates the sandbox. A first launch can take a few
-minutes. Herdr shows **Launching…** while it waits. The CLI reports the image
-build on the terminal when you launch from the command line.
+Shared checkouts are writable. Herdr offers **Use existing host login** as an option.
+Herdr shows **Launching…** while the first image builds.
 
 ### Start or stop a sandbox
 
 Search for **Start Agent Sandbox…** to list stopped sandboxes or **Stop Agent
 Sandbox…** to list running sandboxes. Each integration shows the sandboxes it
-manages. In Herdr, **Manage sandboxes…** in the launch form also opens the list.
-Starting opens a shell. Stopping ends guest processes and keeps the guest's
-files unless the sandbox was created with `--rm`.
-
-After a successful launch, start, or stop, Rex displays a confirmation and
-Herdr shows a success toast with the sandbox name.
-
-![Herdr success toasts for creating, starting, and stopping sandboxes](images/herdr-sandbox-confirmations.png)
+manages. Herdr also has **Manage sandboxes…** in the launch form. Stopping an
+`--rm` sandbox deletes it. See [lifecycle rules](#stop-restart-and-delete).
 
 ### Configure Rex
 
-For Rex, add this line to `~/.config/rex/init.lua` (or the config selected by
-`REX_CONFIG`), then run `rex config check` and `rex config reload`.
+With Rex installed, register the palette:
 
-```lua
--- Agent Sandbox palette revision: 1
-dofile(os.getenv("HOME") .. "/.local/share/agent-sandbox/palettes/rex.lua")()
+```sh
+mise x -- agent-sandbox register rex
 ```
 
-When updating the Rex palette, change the revision comment in `init.lua` before
-running `rex config reload`. Rex clients use changes to `init.lua` to decide when
-to refresh their cached actions.
-
-If you installed to custom locations, pass the absolute path to the
-`agent-sandbox` command as the final argument and adjust the module path.
+The command checks the config. If Rex runs, it reloads Rex.
 
 ### Configure Herdr
 
-For Herdr, install the palette mod. It uses `agent-sandbox` from the host's
-`PATH` and launches the sandbox locally, including when viewing a remote space.
+Register the Herdr palette. Sandboxes run locally, even from a remote space.
 
 ```sh
-for suffix in '' -start -stop; do
-  mod_dir="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/agent-sandbox$suffix"
-  source_dir="$HOME/.local/share/agent-sandbox/palettes/herdr$suffix"
-  mkdir -p "$mod_dir"
-  cp "$source_dir/main.js" "$source_dir/mod.json" "$mod_dir/"
-  if [ -n "$suffix" ]; then
-    cp "$source_dir/launcher.js" "$mod_dir/"
-  fi
-  herdr-app check "$mod_dir"
-done
+mise x -- agent-sandbox register herdr
 ```
+
+If you unpacked the archive by hand, use the full path to its launcher.
 
 ## Create and use a sandbox
 
@@ -138,44 +127,35 @@ agent-sandbox terminals --name feature
 agent-sandbox attach --name feature --terminal reviewer
 ```
 
-`run` creates a named sandbox. `shell` opens another terminal; `attach` reconnects
-to one that already exists. Names use 1–50 lowercase letters, digits, hyphens or
-underscores, starting with a letter or digit. Herdr limits names to 32 characters.
-A bare CLI invocation prints help.
+Names use 1–50 lowercase letters, digits, hyphens or underscores. Start with a
+letter or digit. Herdr limits names to 32 characters.
 
-`run` and `start` start the Apple Container service when it is stopped. When
-`run` selects a default profile whose image is missing locally, it builds it
-from the pinned inputs before creating the sandbox. The first launch may take a
-few minutes. The first-time installation commands set up the kernel and can
-prebuild the images.
+`run` and `start` start the Apple Container service if needed. The first launch
+of a default image builds it from pinned inputs. Later launches reuse it. See
+[Images](#images) for versioning and custom images.
 
 ### Starting directory and settings
 
-| Setting                         | Behavior                                                                                                        |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| No checkout mount               | Start in guest-local `/workspace`                                                                               |
-| `--mount-git [PATH]`            | Share the current or selected checkout and start at its root, using the same absolute path as the host          |
-| `--volume SOURCE:TARGET:ro\|rw` | Share a directory without changing the starting directory; mounting at `/workspace` supplies its contents there |
-| `--cpus`, `--memory`            | Default to 4 CPUs and 4 GB RAM                                                                                  |
-| `--home PATH`                   | Choose the host state/skills source; do not mount the whole home                                                |
-| `--git-name`, `--git-email`     | Override Git author and committer names/emails at creation                                                      |
-| `--dns IP` or `CONTAINER_DNS`   | Override the default `1.1.1.1` resolver for Apple builds and guests                                             |
+| Setting                       | Behavior                                |
+| ----------------------------- | --------------------------------------- |
+| `--cpus`, `--memory`          | Default to 4 CPUs and 4 GB RAM          |
+| `--home PATH`                 | Select the host state and skills source |
+| `--dns IP` or `CONTAINER_DNS` | Override the default `1.1.1.1` resolver |
 
-A path inside a checkout selects its root. Checkout sharing requires host Git
-and validated metadata. Mounts, resources, image and Herdr integration are fixed
-at creation; `shell` and `start` reuse saved settings.
+Mount `/workspace` to supply its contents, or use `--mount-git` to start at a
+checkout root. Otherwise, the working directory is guest-local `/workspace`.
+See [mount rules](sharing.md#available-mounts). The launcher sets mounts, resources, image and Herdr integration at creation. `shell` and `start` reuse them.
 
 `--agent` selects the initial image and program at creation. On an existing
-sandbox it selects only a program, which must already be installed there.
+sandbox it selects only a program that the guest already has.
 `--prompt TEXT` supplies its initial prompt and requires `--agent`; it cannot
 combine with `--exec`.
 
 ### Nested containers
 
 The base image includes Podman, Podman Compose and pasta. New sandboxes run as
-UID 1000 by default, with access to the guest's TUN device. Apple Container's
-default `/proc` and `/sys` path restrictions are relaxed for nested namespaces.
-Host mounts are opt-in and retain their configured read/write access. Podman
+UID 1000 by default, with access to the guest's TUN device. For nested namespaces, the launcher relaxes Apple Container's default `/proc` and `/sys` path rules.
+Host mounts are opt-in and keep their configured read/write access. Podman
 runs inside the Apple Linux VM and uses the guest's own image store.
 
 ```sh
@@ -192,20 +172,14 @@ bind the published guest port on the guest network interface. A mapping such
 as `127.0.0.1:8080:80` limits access to the guest itself. Use guest ports
 above 1023.
 
-The outer CPU and memory allocations apply to the entire guest. Inner cgroups
-are disabled. Images and volumes persist across sandbox stop and start. Port
-forwarding is set when the sandbox is created. For an older or custom image,
+The outer CPU and memory allocations apply to the entire guest. The launcher turns off inner cgroups. Images and volumes survive stop and start. Choose port forwarding when you create the sandbox. For an older or custom image,
 use `--no-nested-containers` to create a guest with the image's default user and
 Apple Container's default path restrictions. Existing sandboxes keep their
 creation settings.
 
 ### Git commit identity
 
-With `--mount-git`, the host resolves Git's effective author and committer identity
-in that checkout. This includes repository settings, conditional includes and
-`GIT_AUTHOR_*`/`GIT_COMMITTER_*` identity variables. The resolved names and email
-addresses become guest environment variables, retained across `stop`/`start` and
-used by new shells and agents. The shared repository config is not changed.
+With `--mount-git`, the launcher gets the checkout's Git author and committer names and emails. It respects conditional Git config and identity variables. It sets guest variables. It does not edit shared Git config.
 
 Use either flag to override that field for both author and committer, or use
 both to choose a complete identity:
@@ -214,35 +188,28 @@ both to choose a complete identity:
 agent-sandbox run --name feature --agent codex --mount-git --git-name 'Example User' --git-email user@example.invalid
 ```
 
-Without `--mount-git`, identity is set only by these explicit flags. If the host
-has no configured identity, the launcher warns and leaves unavailable fields
-unset rather than guessing a name or email. These settings do not provide GitHub
-authentication or commit-signing keys. They are creation settings; create a new
-sandbox to change the saved environment.
+Without `--mount-git`, set identity with the explicit flags. The launcher warns
+if the host identity is missing and leaves those fields unset. Identity does not
+provide GitHub authentication or signing keys. Create a new sandbox to change it.
 
 ### Foreground and detached work
 
 Shells and agents attach in the foreground by default and require a TTY. Detach
-with Ctrl+Backslash. Exiting or detaching a terminal leaves the sandbox running.
-Use another terminal for concurrent sessions.
+with Ctrl+Backslash. Use `shell` for concurrent sessions.
 
 `--detach` (`-d`) creates a managed hc terminal, prints its ID on stdout and
 returns immediately. An attach hint goes to stderr. For host supervision, launch
 directly from the supervising hc terminal with an initial prompt; follow the
 [Herdr workflow](herdr.md#connect-a-sandbox).
 
-For an attached session launched by Codex tools, use a PTY (`tty: true`) and a
-short `yield_time_ms`, such as 1000. Retain the returned tool session ID to read
-output or send input; the foreground launcher remains visible as a background
-process in Codex.
+For an attached session launched by Codex tools, use `tty: true` and a short
+`yield_time_ms`. Keep the returned tool session ID for input and output.
 
 ### Rex supervision
 
 Use `agent-sandbox run --name worker --rex` with a running local Rex server.
-The launcher finds `rex` on `PATH` or in the standard macOS application bundles.
-The launcher creates one named Rex session and starts the guest workload in a
-pane. It returns immediately, including for `--exec`, and prints the pane's full
-block ID. Choose either `--rex` or Herdr when creating a sandbox.
+The launcher finds `rex` on `PATH` or in the macOS app bundle. It opens a pane in
+a named session, returns immediately and prints the block ID.
 
 Open the named session in the Rex app for interactive use. From the host, use
 `rex send -b BLOCK -- 'MESSAGE'` followed by `rex send-key -b BLOCK enter` to send
@@ -255,11 +222,10 @@ for reading output, and `start` opens a new pane in that session. Keep the Rex
 session open for later launches. `delete` closes the session, as does stopping a
 sandbox created with `--rm`.
 
-`terminals --json` includes `rex_session`, `rex_server`, and Rex's `blocks`.
-Launch results include the same session and server fields and use the full Rex
-block ID for both `terminal` and `address`. Use `rex -S SERVER` to target the
-recorded server explicitly. `run --rex --json` implies detached execution. For
-JSON output on `shell` and `start`, pass `--detach`.
+`terminals --json` includes `rex_session`, `rex_server` and `blocks`. Launch
+results use the full block ID for `terminal` and `address`. Use `rex -S SERVER`
+to target the recorded server. For JSON output on `shell` and `start`, pass
+`--detach`; `run --rex --json` does not need it.
 
 ### Run a custom command
 
@@ -268,19 +234,14 @@ agent-sandbox shell --name feature --exec pnpm test
 agent-sandbox shell --name feature --exec sh -lc 'mise trust && mise install && mise run test'
 ```
 
-Put launcher options before `--exec`: every argument after it belongs literally
-to the workload. Select a shell explicitly for pipes, expansion or other shell
-syntax.
+Put launcher flags before `--exec`. Every argument after it goes straight to the program. Use a shell for pipes, expansion or other shell syntax.
 
-Outside Rex, without `--detach` or `--herdr-space`, custom commands run directly through
-`container exec`, preserving stdin, output and exit code with no hc execution
-timeout. Either option selects a managed hc terminal instead.
+Outside Rex, custom commands use `container exec` if you omit `--detach` and `--herdr-space`. This keeps stdin, output and exit code. No hc timeout applies. Either flag selects a managed hc terminal instead.
 
 ## Structured output
 
-Put `--json` before `--exec` to reserve stdout for one result object. Progress,
-build logs and foreground workload output stream to stderr without buffering.
-JSON does not imply detached execution.
+Put `--json` before `--exec`. Stdout contains one result object. Progress, build
+logs and foreground workload output stream to stderr. JSON does not imply detach.
 
 ```sh
 agent-sandbox run --name worker --agent codex --detach --json
@@ -314,6 +275,7 @@ A detached launch returns this shape; IDs vary:
 | `stop`, `delete`        | `name` after the action completes                                                  |
 | `build`                 | `engine`, `profile`, `image`                                                       |
 | `scan`                  | `engine`, `image`, retained `report` path                                          |
+| `register`              | Registration result in `message`                                                   |
 | `--help`, `--skill`     | Guidance in `text`                                                                 |
 | `--version`             | Package `name` and `version`                                                       |
 
@@ -324,14 +286,12 @@ before runtime access; use plain `attach` or `terminals --json` instead.
 
 Launcher errors return `ok: false`, `exit_code: 1` and `error.message`. Completed
 foreground workloads return their actual exit code, with `ok: false` for nonzero
-exits. Vulnerability-gate failures retain `data.report`.
-Scan policy findings return exit 42. Scanner execution errors preserve their
-native exit status; see [scan coverage](verification.md#reports-and-scan-coverage).
+exits. Vulnerability-gate failures keep `data.report`.
+Findings that block the scan return exit 42. Scan errors keep the scanner's exit code. See [what the scans cover](verification.md#reports-and-scan-coverage).
 
-Use `data.address` with host hc when `--herdr` registration is enabled; otherwise
+Use `data.address` with host hc when you use `--herdr`; otherwise
 address guest terminals through `container exec`. See [Herdr supervision](herdr.md).
-Without `--json`, detached launches print a bare terminal ID and `terminals`
-prints the terminal manager's JSON directly, without an envelope.
+Without `--json`, detached launches print just the terminal ID. `terminals` prints raw JSON from the terminal manager.
 
 ## Stop, restart, and delete
 
@@ -345,7 +305,7 @@ agent-sandbox delete --name feature
 | Action                    | Guest processes and files                               |
 | ------------------------- | ------------------------------------------------------- |
 | Exit or detach a terminal | Other terminals and the sandbox keep running            |
-| `stop`                    | End processes and retain the guest filesystem           |
+| `stop`                    | End processes and keep the guest filesystem             |
 | `start`                   | Open a new shell or agent; do not restore old processes |
 | `delete`                  | Destroy guest-local tools, logins and session state     |
 
@@ -359,26 +319,30 @@ deletion or stopping an `--rm` guest, export local work and save a
 
 ## Images
 
-| Image                    | Agent CLI added                          |
-| ------------------------ | ---------------------------------------- |
-| `agent-sandbox:base`     | None; the launcher opens Bash by default |
-| `agent-sandbox:codex`    | Codex                                    |
-| `agent-sandbox:opencode` | OpenCode                                 |
-| `agent-sandbox:claude`   | Claude Code                              |
-| `agent-sandbox:agy`      | Google Antigravity CLI                   |
+| Profile    | Agent CLI added                          |
+| ---------- | ---------------------------------------- |
+| `base`     | None; the launcher opens Bash by default |
+| `codex`    | Codex                                    |
+| `opencode` | OpenCode                                 |
+| `claude`   | Claude Code                              |
+| `agy`      | Google Antigravity CLI                   |
+
+Each profile has its own version, independent of the launcher. Tags use
+`agent-sandbox:PROFILE-vVERSION-ARCH-INPUT_HASH`. The launcher builds a new image
+when the pinned inputs change. Existing sandboxes keep their original images.
+Use `agent-sandbox build --profile PROFILE --json` to build and print its tag.
+The launcher does not delete older images automatically.
 
 Every image includes mise, Node, pnpm, Git, Git LFS, gh, hc, agent-browser,
-Chrome, Podman and `podman-compose`. No host browser or browser profile is
-mounted. Agent CLIs are separated by profile. Install another CLI in the guest
+Chrome, Podman and `podman-compose`. The launcher mounts no host browser or profile. Each image profile has its own agent CLI. Install another CLI in the guest
 before selecting it there.
 
-`mise run build` builds all profiles and reuses the common layers. Build a
-single profile with `agent-sandbox build --profile codex`. The launcher controls
-the sandbox lifetime and initial workload, even with a custom `--image`.
+From the source checkout, `mise run build` builds all profiles. Use `--image TAG`
+to select a custom image at creation.
 
-The amd64 OpenCode image requires AVX2 and uses its standard x64 binary. Arm64
-Apple silicon images are unaffected. See [OpenCode's installer](https://opencode.ai/v2/install)
-for its vendor CPU selection behavior.
+Read the repo's Mise config before you trust it. Install the tools your repo needs in the guest. See [how to add tools](base-image.md#add-repository-dependencies).
+
+The amd64 OpenCode image requires AVX2 and uses its standard x64 binary. This does not affect Apple silicon. See [OpenCode's installer](https://opencode.ai/v2/install) for how it picks a CPU build.
 
 ## Google Antigravity
 
@@ -388,30 +352,8 @@ Choose **Antigravity** in **Launch Agent Sandbox…** in Rex or Herdr, or run:
 agent-sandbox run --name antigravity --agent agy
 ```
 
-The launcher uses the checksum-pinned Antigravity CLI in `agent-sandbox:agy`
-with automatic updates disabled. The first launch builds this image if it is
-missing.
+The `agy` profile pins the CLI and turns off updates. Antigravity runs without guest prompts for permission, even in a shared writable checkout.
 
-Antigravity runs in YOLO mode. The launcher passes
-`--dangerously-skip-permissions` so the agent can act inside the guest without
-asking for approval on each operation. This includes any checkout you choose
-to share read/write.
-
-Sign in inside the guest, or select **Use existing host login**. On the command
-line, use `--use-host-login` (or `--copy-agy-auth`). Antigravity can refresh
-the copied login inside the guest. See [Antigravity login](sharing.md#antigravity-login)
-for details about the token file and macOS Keychain.
+See [how to sign in](sharing.md#antigravity-login).
 
 ![Herdr launch dialog with Antigravity selected and Use existing host login unchecked](images/herdr-antigravity-launch.png)
-
-## Repository mise configuration
-
-Review the repository's configuration, then run `mise trust`, `mise install`
-and its tasks inside the guest. Nothing is trusted or run automatically.
-System package installation requires guest root. See the
-[base-image guide](base-image.md#add-repository-dependencies) for APK commands.
-
-The image omits npm, npx, compilers, make and development headers. See
-[base-image dependency setup](base-image.md#add-repository-dependencies) for
-examples and Wolfi compatibility limits. Guest additions persist across
-stop/start; deletion removes them unless they were written to a shared path.

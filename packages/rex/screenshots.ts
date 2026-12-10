@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   mkdirSync,
@@ -65,7 +64,6 @@ type Guest = {
 };
 const root = realpathSync(mkdtempSync("/tmp/agent-sandbox-rex-ui-"));
 const work = join(root, "demo-project");
-const name = `demo-project-${randomUUID().slice(0, 8)}`;
 const output = join(ROOT, ".artifacts", "screenshots", "rex");
 const driver = join(root, "screenshot-window");
 let windowId = values.window;
@@ -76,18 +74,19 @@ const guest = () =>
     JSON.parse(run("container", "ls", "--all", "--format", "json")) as Guest[]
   ).find(
     ({ configuration }) =>
-      configuration.id === name &&
       configuration.labels?.["dev.agent-container.checkout"] === work &&
       configuration.labels?.["dev.agent-container.rex-server"] === endpoint,
   );
 const normalize = (line: string) => line.trim().replaceAll("…", "...");
-async function waitFor(
+async function waitFor<T>(
   description: string,
-  ready: () => boolean,
+  ready: () => T | false | undefined,
   timeout = 15_000,
-) {
+): Promise<T> {
   const deadline = Date.now() + timeout;
-  while (!ready()) {
+  while (true) {
+    const value = ready();
+    if (value) return value;
     if (Date.now() >= deadline)
       throw new Error(`Timed out waiting for ${description}`);
     await setTimeout(250);
@@ -135,7 +134,7 @@ async function dismiss(title: string) {
 }
 
 let fixture: string | undefined;
-let confirmedLaunch = false;
+let attemptedLaunch = false;
 try {
   mkdirSync(work);
   mkdirSync(output, { recursive: true });
@@ -168,26 +167,25 @@ try {
   rex("-C", client, "do", "session.select", `session_id=${fixture}`);
   await waitForText(marker);
   await palette("Launch");
+  await choose("Shell");
   await capture(
     "checkout",
-    "Use current checkout",
-    "Enter checkout path",
-    "Load projects",
+    "Launch with current checkout",
+    "Choose another checkout",
+    "Launch without checkout",
   );
-  await choose("Use current checkout");
-  await choose("Shell");
-  await waitForText("Sandbox name");
-  ui("type", name);
-  ui("return");
-  await choose(`Launch ${name}`);
-  confirmedLaunch = true;
-  await waitFor(
+  attemptedLaunch = true;
+  await choose("Launch with current checkout");
+  const launched = await waitFor(
     "the new sandbox",
-    () => guest()?.status.state === "running",
+    () => {
+      const sandbox = guest();
+      return sandbox?.status.state === "running" && sandbox;
+    },
     45_000,
   );
-  await capture("launch", `Created sandbox ${name}`);
-  await dismiss(`Created sandbox ${name}`);
+  const name = launched.configuration.id;
+  await capture("launch", name, "Apple Container");
 
   await palette("Stop");
   await choose(name);
@@ -212,8 +210,17 @@ try {
   console.log(`Rex screenshots saved to ${output}`);
 } finally {
   try {
-    if (confirmedLaunch && guest())
-      run(process.execPath, CLI_ENTRY, "delete", "--name", name);
+    if (attemptedLaunch) {
+      const sandbox = guest();
+      if (sandbox)
+        run(
+          process.execPath,
+          CLI_ENTRY,
+          "delete",
+          "--name",
+          sandbox.configuration.id,
+        );
+    }
   } finally {
     try {
       if (fixture) rex("kill", fixture);

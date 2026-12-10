@@ -1,6 +1,13 @@
-import { hasLocalImage } from "../packages/cli/src/build-os.ts";
+import { defaultImage, hasLocalImage } from "../packages/cli/src/build-os.ts";
+import { ROOT } from "../packages/cli/src/paths.ts";
 import { ensureContainerService } from "../packages/cli/src/sandbox.ts";
 import { executable } from "./process.ts";
+
+export function developmentArgs(args: string[]): string[] {
+  return args[0] === "run"
+    ? ["run", `--development-root=${ROOT}`, ...args.slice(1)]
+    : args;
+}
 
 export function requireSmokeHost(): void {
   if (process.platform !== "darwin" || process.arch !== "arm64")
@@ -8,7 +15,7 @@ export function requireSmokeHost(): void {
   executable("git");
 }
 
-export function requireSmokeImage(): void {
+export function requireSmokeImage(profile = "base"): void {
   let container: string;
   try {
     container = executable("container");
@@ -18,8 +25,8 @@ export function requireSmokeImage(): void {
     });
   }
   ensureContainerService(container);
-  if (!hasLocalImage(container, "agent-sandbox:base"))
+  if (!hasLocalImage(container, defaultImage(profile)))
     throw new Error(
-      "The local agent-sandbox:base image is missing. Run `mise run build`.",
+      `The current default ${profile} image is missing. Run \`mise run build\`.`,
     );
 }

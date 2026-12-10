@@ -1,15 +1,12 @@
 # Herdr supervision
 
-Use Herdr to see sandbox terminals and exchange tasks and reports with a host
-agent. Start here for [connection](#connect-a-sandbox),
-[routing](#choose-a-core-space-or-tab) and [handoff](#worker-handoff).
+Use Herdr to see sandbox terminals and exchange tasks and reports with a host agent.
 
 ## Connect a sandbox
 
 Install host hc matching `IMAGE_HC_VERSION` in `mise.toml`. The Herdr app must use
-the same host core session as the launcher to display its machines. The app need
-not be open when you create the sandbox. Without `--herdr`, the guest still has
-its own hc and no host hc installation is required.
+the same host core session as the launcher. You do not need Herdr open when
+creating a sandbox. Without `--herdr`, the guest uses its own hc.
 
 From the checkout you want to share, run directly in the supervising host hc
 terminal:
@@ -33,7 +30,7 @@ hc attach worker/TERMINAL_ID
 ```
 
 Replace `TERMINAL_ID` with the actual ID. For a non-default core, use the same
-`HC_SESSION` for subsequent hc commands. Without host registration, use
+`HC_SESSION` for later hc commands. Without host registration, use
 `container exec worker hc send TERMINAL_ID 'Run the tests'` instead.
 
 `--herdr` creates a dedicated app space without changing the selected space.
@@ -64,13 +61,13 @@ server, mounted host socket or shared host hc state.
 
 ## Choose a core, space or tab
 
-These selectors address different things:
+Choose the core, space or tab:
 
-| Option              | Target                              | When to use it                                               |
-| ------------------- | ----------------------------------- | ------------------------------------------------------------ |
-| `--hc-session NAME` | Host hc core                        | At creation; implies `--herdr` and is saved with the sandbox |
-| `--herdr-space ID`  | App space belonging to this sandbox | With `shell`                                                 |
-| `--herdr-tab ID`    | Tab in that app space               | With `shell` and `--herdr-space`                             |
+| Option              | Target                              | When to use it                                   |
+| ------------------- | ----------------------------------- | ------------------------------------------------ |
+| `--hc-session NAME` | Host hc core                        | At creation; implies `--herdr`; sandbox keeps it |
+| `--herdr-space ID`  | App space belonging to this sandbox | With `shell`                                     |
+| `--herdr-tab ID`    | Tab in that app space               | With `shell` and `--herdr-space`                 |
 
 ```sh
 agent-sandbox run --name worker-alt --agent codex --hc-session work
@@ -78,25 +75,23 @@ herdr-app ls
 agent-sandbox shell --name worker --herdr-space worker/sp123 --herdr-tab worker/tb456
 ```
 
-Replace the example app IDs with values from `herdr-app ls`. IDs are scoped to
-their machine; a guest terminal cannot join a host or another sandbox's space.
+Replace the example app IDs with values from `herdr-app ls`. IDs belong to one machine; a guest terminal cannot join a host or another sandbox's space.
 Selecting a core does not switch the app's core or selected space. Later `shell`
 and `start` calls reuse the saved integration settings; `--herdr` is a creation
 option. JSON managed launches still require `--detach`.
 
 ## Worker handoff
 
-Keep durable results on the host. Guest transcripts, memories and databases
-disappear on deletion, including when a sandbox created with `--rm` stops.
-The wrapper does not export or merge them automatically.
+Keep durable results on the host, whether you use Herdr, Rex or the CLI.
+The launcher does not export or merge guest transcripts, memories or databases.
 
-Include the return address and report requirements in the initial prompt:
-results, decisions and reasons, changed files and commit IDs, test commands and
-results, and unfinished work.
+Include the return address in the initial prompt. Request results, decisions
+and reasons, changed files, commit IDs, test commands and results, and unfinished
+work.
 
 Before deleting a sandbox, or stopping one created with `--rm`:
 
-1. Receive the final report. Retain the sandbox if it is incomplete.
+1. Receive the final report. Keep the sandbox if the report lacks details.
 2. Verify the reported changes, commits and test results from the host.
 3. Save the verified report outside the sandbox and record lasting decisions in
    project documentation or a durable handoff.
@@ -105,4 +100,4 @@ Before deleting a sandbox, or stopping one created with `--rm`:
 Start new worker workflows with a small build and focused tests under an explicit
 resource budget. A test-name filter can still trigger a full repository compile.
 Keep downloaded tools and reports outside the checkout to avoid lint discovery.
-Host permission checks remain enabled; use narrow lifecycle approvals when needed.
+Host checks stay on. Ask for narrow approval when needed.

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { executable, run } from "../../scripts/process.ts";
 import {
+  developmentArgs,
   requireSmokeHost,
   requireSmokeImage,
 } from "../../scripts/smoke-preflight.ts";
@@ -73,7 +74,7 @@ const options = { env, encoding: "utf8", timeout: 5_000 } as const;
 const herdr = (...args: string[]) => execFileSync(app, args, options);
 const snapshot = (): { spaces: Space[] } => JSON.parse(herdr("ls"));
 const cli = (args: string[]) =>
-  execFileSync(process.execPath, [CLI_ENTRY, ...args], {
+  execFileSync(process.execPath, [CLI_ENTRY, ...developmentArgs(args)], {
     ...options,
     timeout: 60_000,
     stdio: "inherit",

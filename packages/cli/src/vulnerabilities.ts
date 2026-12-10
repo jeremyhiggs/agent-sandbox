@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { failureExitCode, run } from "../../../scripts/process.ts";
 
-import { ROOT } from "./paths.ts";
+import { BUILD_ARTIFACTS, ROOT } from "./paths.ts";
 
 const ignorefile = join(ROOT, ".trivyignore.yaml");
 const severities = "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL";
@@ -172,7 +172,7 @@ export function scanWithTrivy(
 }
 
 export function scanImage(engine: string, image: string, json = false): string {
-  const artifacts = join(ROOT, ".artifacts");
+  const artifacts = BUILD_ARTIFACTS;
   mkdirSync(artifacts, { recursive: true });
   const report = join(
     artifacts,
@@ -184,7 +184,7 @@ export function scanImage(engine: string, image: string, json = false): string {
       "image",
       () => {
         if (engine === "container") {
-          // Apple exports an OCI tar; Trivy expects an unpacked OCI layout.
+          // Apple exports an OCI tar. Trivy needs an unpacked OCI layout.
           temp = mkdtempSync(join(tmpdir(), "codex-image-"));
           const archive = join(temp, "image.tar");
           run(engine, ["image", "save", "--output", archive, image]);

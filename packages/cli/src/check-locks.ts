@@ -18,9 +18,15 @@ const host = toml("mise.lock");
 assert.equal(config.tool_config.locked, true);
 assert.equal(config.settings.npm.package_manager, "aube");
 assert.equal(host.lockfile_version, 4);
-for (const [name, pin] of Object.entries(config.tools)) {
-  const version =
-    typeof pin === "string" ? pin : (pin as { version: string }).version;
+type ToolPin = string | { version: string; os?: string[] };
+const taskTools = Object.values(
+  config.tasks as Record<string, { tools?: Record<string, ToolPin> }>,
+).flatMap(({ tools }) => Object.entries(tools ?? {}));
+for (const [name, pin] of [
+  ...Object.entries(config.tools as Record<string, ToolPin>),
+  ...taskTools,
+]) {
+  const version = typeof pin === "string" ? pin : pin.version;
   const entries = host.tools[name];
   assert.equal(entries?.length, 1, `Missing or ambiguous host lock: ${name}`);
   const entry = entries[0];
@@ -100,7 +106,7 @@ for (const [name, pin] of Object.entries(config.tools)) {
       );
     }
   } else {
-    for (const platform of name === "container"
+    for (const platform of typeof pin !== "string" && pin.os?.includes("macos")
       ? ["macos-arm64"]
       : ["linux-x64", "linux-arm64", "macos-arm64"]) {
       const artifact =
@@ -108,6 +114,15 @@ for (const [name, pin] of Object.entries(config.tools)) {
       assert.ok(artifact, `Missing host platform: ${name}/${platform}`);
       assert.match(artifact.checksum, /^sha256:[a-f0-9]{64}$/);
       assert.ok(artifact.url.startsWith("https://"));
+      if (entry.backend.startsWith("conda:")) {
+        assert.ok(artifact.conda_deps?.length, `Missing conda graph: ${name}`);
+        for (const dependency of artifact.conda_deps) {
+          const locked = host["conda-packages"]?.[platform]?.[dependency];
+          assert.ok(locked, `Missing locked conda dependency: ${dependency}`);
+          assert.match(locked.checksum, /^sha256:[a-f0-9]{64}$/);
+          assert.ok(locked.url.startsWith("https://"));
+        }
+      }
     }
   }
 }

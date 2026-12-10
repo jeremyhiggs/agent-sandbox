@@ -1,6 +1,6 @@
 # Agent sandbox verification
 
-This file defines repository verification requirements.
+Follow these checks when you change the repo.
 
 ## Before committing
 
@@ -23,30 +23,39 @@ This file defines repository verification requirements.
 Run focused tests while developing, but do not substitute them for the final
 `mise run check`. Fix failures before committing. Do not create new tests that
 only assert documentation wording or other mechanical edits.
-Biome rejects unused imports/variables, redundant catch-and-rethrow blocks and
-direct self-comparisons; test-scoped rules reject focused/skipped declarations.
-Review assertion arguments and scenario coverage separately:
-lint does not detect all tautologies, duplicate scenarios or manufactured mocks.
-Keep expected values independent and test each security restriction separately.
+Biome rejects unused imports and variables, redundant catch-and-rethrow blocks, and self-comparisons. Test rules reject focused or skipped tests. Check what each test asserts. Lint cannot catch every tautology, duplicate case or fake mock. Set the expected result without using the code under test. Test each rule on its own.
+
+Run `mise run cleanup` when asked to clean up. First finish all checks.
+Use `mise run cleanup -- --dry-run` to see what it would remove.
+
+Pass `--image TAG` only for tags you built and no longer need. Keep release
+files until release checks end. Keep user sandboxes, reports and shared caches.
+
+## Code and prose checks
+
+- Use `mise run fmt` and `mise run lint`. Keep CI declarative. Move run steps
+  with more than five nonblank lines into scripts or named Mise tasks.
+- Run actionlint and zizmor for workflows. Use the complexity and duplication
+  reports to guide review; they have no pass threshold.
+- Vale checks docs and source comments with Voices, Direct and write-good.
+  Fix all warnings and errors. Only `write-good.Adverbs` stays off. Keep
+  grammars and style archives pinned and check their hashes before unpacking.
+  Vale checks TypeScript, JavaScript, Lua, YAML and TOML comments. Its pinned
+  version does not map shell or Swift source to a grammar. Use their own tools.
 
 ## Before pushing or updating a PR
 
-Run the CI checks locally before publishing code, configuration, or dependency
-changes. Do not assume that a green source check covers audits or images.
+Run the CI checks here before you publish code, config, or tool changes. A green source check does not cover audits or images.
 
 ```sh
 mise run check ::: audit
 mise run check:image docker
 ```
 
-Use Docker for these CI-equivalent image checks when it is available, including
-on macOS. If only Apple Container is available, use
-`mise run check:image`. Check runtime availability before declaring a
-check unavailable. Verify every profile, including an actual Chrome page load
-and agent separation.
+Use Docker for these CI image checks, even on a Mac. If you have only Apple Container, use `mise run check:image`. Check which runtimes work before you skip a check. Test each profile. Load a real page in Chrome and check that each image has only its own agent.
 
 - Run `mise run test:smoke:cli` for launcher, mounts, persistence, terminal, or
-  hc integration changes. Run `mise run test:install` for installer/shim changes.
+  hc integration changes. Run `mise run test:package` and `mise run test:package:live` for packaging or launcher changes.
   Preserve the user's normal hc session and unrelated containers.
 - Run `mise run test:smoke:herdr` when Herdr integration changes and the app is
   available, and `mise run test:smoke:rex` when Rex integration changes. Run
@@ -55,30 +64,53 @@ and agent separation.
   requests.
 - For CI bootstrap or tool-lock changes, verify a fresh locked installation in
   a disposable Linux environment using the CI mise version and bootstrap script.
-- For documentation-only changes that do not affect runtime/build behavior,
-  configuration, or dependencies, source checks and privacy review suffice;
-  explain the image-test omission in the handoff.
-- If CodeRabbit is installed and authenticated, run a local review before
+- For docs-only changes, run source checks and the privacy review. Skip image tests only if runtime, builds, config and dependencies stay the same. Explain why in the handoff.
+- If you have CodeRabbit with a valid login, run a local review before
   push/PR updates. If unavailable, report that limitation and review the diff
   manually. Address valid findings and rerun affected validation after fixes.
   Reuse current review and test evidence only while the reviewed inputs remain
   unchanged; rerun live audits
   before publication if their results are stale.
 - Inspect existing CI failures and reproduce the failing job's commands locally.
-  Confirm the final commit contains the tested changes. State which architecture
-  was tested locally; do not claim local amd64 coverage from an arm64 run.
+  Confirm the final commit contains the tested changes. Name the architecture you tested here; do not claim local amd64 coverage from an arm64 run.
 - Ask for approval before pushing, opening/updating a PR, resolving remote review
   state, or rewriting history. Complete local implementation and verification
-  first. Check unpublished changes for secrets and retain the normal
+  first. Check unpublished changes for secrets and keep the normal
   pre-push hook. Verify the remote branch/PR head after an approved push.
 
 If a required check cannot run, name the command, blocker, and unverified scope
 before requesting publication approval. Do not silently skip it or report a
-partial run as passing the full checklist. Retain reports in `.artifacts/`.
-Use an isolated Trivy cache when another scan holds the shared cache lock; do not
-disable vulnerability scanning to work around contention.
+partial run as passing the full checklist. Keep reports in `.artifacts/`.
+If a scan holds the shared Trivy cache lock, use a separate cache. Do not turn off scans.
+
+## Release policy
+
+- To release, raise the version in `package.json` by hand. Add notes under `## [X.Y.Z] - YYYY-MM-DD` in the changelog. CI never edits either file. PRs check a version bump and its notes. Ordinary PRs need neither. Only a version increase on a push to `main` can release.
+- Use the pinned Changelog Reader and GH Release actions. Set `validation_level: error`.
+  Publish only the archive and manifest from the fresh CI run. Push the exact tag without force.
+  Check the tag, hashes and `gh release verify` before you report success. Never retarget tags or
+  overwrite immutable releases. Rerun the original failed workflow; if new
+  code has merged, bump again. Run `mise run test:release` after release changes.
+- Keep workflow YAML declarative and release checks in named Mise tasks.
+  Shell guards must explicitly fail on macOS Bash 3.2, including when called
+  from a conditional. Use Mise global installation, explicit registration and
+  the bundled skill; do not add a separate installer. Build the macOS arm64 CLI
+  as a Node SEA. Keep image build files alongside the binary.
+- Run dependency and image audits daily at 00:00 UTC. Enable Dependabot alerts
+  only, not automated update PRs.
 
 ## Downloads, locks, and exceptions
+
+- Every change to image build inputs must increase the version of each affected
+  profile in `packages/cli/image/versions.json`. After changing image recipes,
+  locked dependencies, browser/tool pins, or the OS-builder lock, run
+  `mise run image:versions:bump`. It increments the semantic patch version of only affected profiles and
+  records their new input fingerprints. A change to shared base inputs affects
+  all profiles. Do not edit fingerprints without increasing their versions.
+  `mise run image:versions:check` and `mise run check` reject stale fingerprints
+  and unchanged versions when compared with the Git baseline; CI also checks
+  the PR base or previous pushed commit. A CLI-only change does not need an
+  image version bump.
 
 - Every downloaded executable or script must have a pinned version and an
   expected SHA-256 or stronger hash verified before execution. Verify archives
@@ -94,10 +126,10 @@ disable vulnerability scanning to work around contention.
 - Dependency vulnerabilities rated Moderate or Medium and above block publication
   even without a fix, except for explicitly approved exceptions. High and
   Critical secret findings also block publication. Scope exceptions by advisory,
-  package/version, and path, document the reason, set an expiry, and retain
+  package/version, and path, document the reason, set an expiry, and keep
   suppressed findings in reports. Do not enable a blanket `--ignore-unfixed`
   policy. Remove an exception once a fixed distribution is available and
-  retain its approved expiry until removal.
+  keep its approved expiry until removal.
 - See `docs/reproducibility.md` for lock refresh commands and
   `docs/verification.md` for coverage and limitations. Never equate integrity
   verification with a complete vulnerability audit of native binaries.

@@ -13,10 +13,12 @@ import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { developmentArgs } from "../../../scripts/smoke-preflight.ts";
+import { defaultImage } from "./build-os.ts";
 
 const name = "nested-smoke-" + randomUUID().slice(0, 8);
 const launcher = join(import.meta.dirname, "sandbox.ts");
-const image = process.argv[2] ?? "agent-sandbox:base";
+const image = process.argv[2] ?? defaultImage("base");
 const sentinel = "nested-image-built";
 const innerImage = "localhost/nested-smoke:built";
 const standalonePort = 18080;
@@ -27,9 +29,11 @@ function sandbox(args: string[], input?: string): string {
     process.execPath,
     [
       launcher,
-      ...(args[0] === "status"
-        ? args
-        : [args[0], "--name", name, ...args.slice(1)]),
+      ...developmentArgs(
+        args[0] === "status"
+          ? args
+          : [args[0], "--name", name, ...args.slice(1)],
+      ),
     ],
     { encoding: "utf8", input, stdio: ["pipe", "pipe", "inherit"] },
   ).trim();

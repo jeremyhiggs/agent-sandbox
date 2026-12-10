@@ -15,6 +15,7 @@ import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { run } from "../../scripts/process.ts";
 import {
+  developmentArgs,
   requireSmokeHost,
   requireSmokeImage,
 } from "../../scripts/smoke-preflight.ts";
@@ -59,7 +60,10 @@ const cli = (command: string, ...args: string[]) =>
   JSON.parse(
     execFileSync(
       process.execPath,
-      [CLI_ENTRY, command, "--json", "--name", name, ...args],
+      [
+        CLI_ENTRY,
+        ...developmentArgs([command, "--json", "--name", name, ...args]),
+      ],
       options,
     ),
   ).data;
@@ -107,6 +111,11 @@ try {
     return existsSync(socket);
   });
   assert.equal(JSON.parse(rex("whoami", "--json")).endpoint, endpoint);
+  rex(
+    "do",
+    join(import.meta.dirname, "palette.test.lua"),
+    `palette=${join(import.meta.dirname, "palette.lua")}`,
+  );
 
   attemptedLaunch = true;
   const launched: Terminal = cli(

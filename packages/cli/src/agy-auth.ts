@@ -72,7 +72,7 @@ export function copyAgyAuth(
   const gemini = join(home, ".gemini");
   const directory = join(gemini, "antigravity-cli");
   try {
-    // Keep credentials out of process arguments and diagnostics.
+    // Keep logins out of command args and logs.
     execFileSync(
       container,
       [

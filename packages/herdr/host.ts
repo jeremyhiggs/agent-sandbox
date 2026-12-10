@@ -16,7 +16,7 @@ export function hostHC(labels: Labels, args: string[]): string {
     ...process.env,
     HC_SESSION: labels[CORE_LABEL] || "default",
   };
-  // An explicit core session must not be overridden by an inherited socket.
+  // Do not let an inherited socket override the chosen core.
   delete env.HC_SOCKET;
   if (labels[CORE_SOCKET_LABEL]) env.HC_SOCKET = labels[CORE_SOCKET_LABEL];
   return execFileSync("hc", args, {

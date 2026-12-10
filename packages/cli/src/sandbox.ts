@@ -1,14 +1,20 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  accessSync,
+  constants,
   type Dirent,
   existsSync,
   lstatSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
+  rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import {
@@ -20,6 +26,7 @@ import {
   resolve,
   sep,
 } from "node:path";
+import { isSea } from "node:sea";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { executable, failureExitCode, run } from "../../../scripts/process.ts";
@@ -48,18 +55,21 @@ import { copyAgyAuth, readAgyAuth } from "./agy-auth.ts";
 import {
   buildImage,
   DEFAULT_DNS,
+  defaultImage,
   hasLocalImage,
   prepareBuild,
 } from "./build-os.ts";
 import { importLoginFile, readLoginFile } from "./login.ts";
 import { ROOT } from "./paths.ts";
+import { registerIntegration } from "./register.ts";
 import { scanImage } from "./vulnerabilities.ts";
 
 export { quote, run } from "../../../scripts/process.ts";
 export { ROOT } from "./paths.ts";
 export const CODEX_SQLITE_HOME = "/var/lib/agent-sandbox/codex";
 const CODEX_AUTH_FILE = "auth.json";
-const LABEL = "dev.agent-container.managed";
+export const MANAGED_LABEL = "dev.agent-container.managed";
+export const DEV_FIXTURE_LABEL = "dev.agent-container.development-root";
 const LEGACY_LABEL = "dev.codex-sandbox.managed";
 const REX_SESSION_LABEL = "dev.agent-container.rex-session";
 const REX_SERVER_LABEL = "dev.agent-container.rex-server";
@@ -179,7 +189,7 @@ export function withSymlinkTargets(paths: string[], home?: string): string[] {
     else if (info.isDirectory()) {
       if (realpathSync(path) !== path)
         throw new Error(`Skill root cannot use symlinked ancestors: ${path}`);
-      // Only the host's direct skill links approve additional roots. Contents
+      // Only the host's direct skill links approve more roots. Contents
       // of those roots can be writable through a separately shared checkout.
       for (const entry of readdirSync(path, { withFileTypes: true })) {
         const child = join(path, entry.name);
@@ -418,7 +428,9 @@ function requireName(name: string): string {
 }
 export type Options = {
   "mount-git"?: string;
+  "development-root"?: string;
   "project-root"?: string;
+  refresh?: boolean;
   "git-name"?: string;
   "git-email"?: string;
   home?: string;
@@ -522,7 +534,9 @@ function gitIdentityEnvironment(
 }
 
 function isManaged(labels?: Labels): boolean {
-  return labels?.[LABEL] === "true" || labels?.[LEGACY_LABEL] === "true";
+  return (
+    labels?.[MANAGED_LABEL] === "true" || labels?.[LEGACY_LABEL] === "true"
+  );
 }
 
 function sandboxLabels(name: string): Labels {
@@ -619,10 +633,13 @@ export function createSandbox(options: Options): string {
   const sharedCodex = options["mount-codex-auth"];
   const container = executable("container");
   const labels: Labels = {
-    [LABEL]: "true",
+    [MANAGED_LABEL]: "true",
     [HERDR_LABEL]: String(options.herdr),
     [CHECKOUT_LABEL]: workdir,
   };
+  const developmentRoot = options["development-root"];
+  if (developmentRoot)
+    labels[DEV_FIXTURE_LABEL] = realpathSync(developmentRoot);
   if (nested) labels[NESTED_LABEL] = "true";
   const args = [
     "run",
@@ -682,7 +699,7 @@ export function createSandbox(options: Options): string {
   }
   ensureContainerService(container);
   const profile = options.agent ?? "base";
-  const image = options.image ?? `agent-sandbox:${profile}`;
+  const image = options.image ?? defaultImage(profile);
   if (options.image === undefined && !hasLocalImage(container, image)) {
     console.error(
       `Building missing image ${image}. The first launch may take a few minutes.`,
@@ -960,13 +977,56 @@ const SKIP_PROJECT_DIRECTORIES = new Set([
   "coverage",
 ]);
 
-function paletteCheckouts(path?: string) {
+const CHECKOUT_CACHE_TTL = 24 * 60 * 60 * 1000;
+
+function paletteCheckouts(path?: string, refresh = false) {
   const requestedRoot = path ?? homedir();
   let root: string;
   try {
     root = realpathSync(requestedRoot);
+    if (!statSync(root).isDirectory()) throw new Error("Not a directory");
+    accessSync(root, constants.R_OK | constants.X_OK);
   } catch {
     throw new Error(`Could not open checkout search folder: ${requestedRoot}`);
+  }
+  // Keep the default home scan apart from a scan of an explicit home path.
+  // The default skips Library. Scan if the cache fails.
+  const cache = join(
+    process.env.XDG_CACHE_HOME ||
+      join(
+        homedir(),
+        process.platform === "darwin" ? "Library/Caches" : ".cache",
+      ),
+    "agent-sandbox",
+    "checkouts",
+    createHash("sha256")
+      .update(JSON.stringify([root, path === undefined]))
+      .digest("hex") + ".json",
+  );
+  if (!refresh) {
+    try {
+      const age = Date.now() - statSync(cache).mtimeMs;
+      if (age >= 0 && age < CHECKOUT_CACHE_TTL) {
+        const listing = JSON.parse(readFileSync(cache, "utf8"));
+        if (
+          listing?.root === root &&
+          Array.isArray(listing.checkouts) &&
+          listing.checkouts.every(
+            (entry: { path?: unknown; title?: unknown } | null) =>
+              typeof entry?.path === "string" &&
+              inside(entry.path, root) &&
+              resolve(entry.path) === entry.path &&
+              entry.title === (relative(root, entry.path) || basename(root)),
+          )
+        )
+          return listing as {
+            root: string;
+            checkouts: { path: string; title: string }[];
+          };
+      }
+    } catch {
+      // Scan again if the cache is missing, bad or hard to read.
+    }
   }
   const checkouts: { path: string; title: string }[] = [];
   const pending = [root];
@@ -993,7 +1053,7 @@ function paletteCheckouts(path?: string) {
             title: relative(root, folder) || basename(root),
           });
       } catch {
-        // Skip stale worktrees and repositories the launcher cannot mount.
+        // Skip stale worktrees and repos we cannot mount.
       }
     }
     for (const entry of entries) {
@@ -1007,7 +1067,23 @@ function paletteCheckouts(path?: string) {
     }
   }
   checkouts.sort((a, b) => a.title.localeCompare(b.title));
-  return { root, checkouts };
+  const listing = { root, checkouts };
+  const temporary = cache + "." + randomUUID();
+  try {
+    mkdirSync(dirname(cache), { recursive: true, mode: 0o700 });
+    writeFileSync(temporary, JSON.stringify(listing), {
+      mode: 0o600,
+      flag: "wx",
+    });
+    renameSync(temporary, cache);
+  } catch {
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // An unavailable cache does not affect the fresh results.
+    }
+  }
+  return listing;
 }
 
 const STRING_OPTIONS = [
@@ -1015,6 +1091,7 @@ const STRING_OPTIONS = [
   "image",
   "mount-git",
   "project-root",
+  "development-root",
   "git-name",
   "git-email",
   "home",
@@ -1032,8 +1109,8 @@ const STRING_OPTIONS = [
   "herdr-tab",
 ];
 
-// Preserve literal --json inside prompts, string values and --exec arguments,
-// including when parsing fails before an invocation can be returned.
+// Keep literal --json in prompts, string values and --exec args.
+// Do this even if parsing fails before we can return a call.
 function jsonRequested(input: string[]): boolean {
   for (let index = 0; index < input.length; index++) {
     const arg = input[index];
@@ -1120,6 +1197,7 @@ export function parseInvocation(input: string[]) {
         STRING_OPTIONS.map((name) => [name, { type: "string" as const }]),
       ),
       herdr: { type: "boolean", default: false },
+      refresh: { type: "boolean", default: false },
       rex: { type: "boolean", default: false },
       volume: { type: "string", short: "v", multiple: true, default: [] },
       publish: { type: "string", multiple: true, default: [] },
@@ -1140,6 +1218,16 @@ export function parseInvocation(input: string[]) {
   if (values.skill) command = "skill";
   if (values.version) command = "version";
   const options = values as Options;
+  if (options["development-root"] !== undefined) {
+    if (
+      command !== "run" ||
+      !options["development-root"] ||
+      !directory(options["development-root"])
+    )
+      throw new Error(
+        "--development-root requires run and an existing directory",
+      );
+  }
   if (options["use-host-login"]) {
     if (
       command !== "run" ||
@@ -1204,6 +1292,8 @@ export function parseInvocation(input: string[]) {
     throw new Error(
       "--project-root requires a directory with palette-checkouts",
     );
+  if (options.refresh && command !== "palette-checkouts")
+    throw new Error("--refresh is supported by palette-checkouts");
   if (!command) throw new Error("Choose a command; run agent-sandbox --help");
   if (
     ["run", "start", "stop", "delete", "shell", "attach", "terminals"].includes(
@@ -1347,10 +1437,32 @@ export function parseInvocation(input: string[]) {
   return { command, options, argv, name, custom: custom !== undefined };
 }
 
-async function main(): Promise<void> {
+export async function main(prepareRuntime?: () => void): Promise<void> {
   const input = process.argv.slice(2);
   let command = input[0]?.startsWith("-") ? "unknown" : (input[0] ?? "help");
   try {
+    if (command === "register") {
+      const { values, positionals } = parseArgs({
+        args: input.slice(1),
+        allowPositionals: true,
+        options: {
+          json: { type: "boolean" },
+          help: { type: "boolean", short: "h" },
+        },
+      });
+      if (values.help) {
+        const text = "Usage: agent-sandbox register rex|herdr";
+        if (values.json) jsonResult(command, { text });
+        else console.log(text);
+        return;
+      }
+      if (positionals.length !== 1)
+        throw new Error("Use agent-sandbox register rex|herdr");
+      const result = registerIntegration(positionals[0]);
+      if (values.json) jsonResult(command, result);
+      else console.log(result.message);
+      return;
+    }
     const {
       command: selectedCommand,
       options,
@@ -1370,7 +1482,10 @@ async function main(): Promise<void> {
       return;
     }
     if (command === "palette-checkouts") {
-      const listing = paletteCheckouts(options["project-root"]);
+      const listing = paletteCheckouts(
+        options["project-root"],
+        options.refresh,
+      );
       if (!options.json) console.log(JSON.stringify(listing));
       respond(listing);
       return;
@@ -1394,51 +1509,74 @@ async function main(): Promise<void> {
     }
     if (command === "help") {
       const text = `Usage: agent-sandbox COMMAND [options] [--exec COMMAND ARG...]
-run --name NAME                Create a persistent sandbox and open its shell/agent
-start --name NAME              Restart a stopped sandbox and open a new shell/agent
-shell --name NAME              Open another shell/agent in a running sandbox
-attach --name NAME --terminal ID   Reconnect to an existing terminal
-terminals --name NAME          Discover terminal IDs and names
-stop --name NAME               Stop the VM; retain its filesystem (unless --rm)
-delete --name NAME             Destroy the sandbox and unregister it
-status                        List managed sandboxes, including stopped ones
-build / scan                  Build or scan images
-  --agent codex|opencode|claude|agy  Select initial image (run) and program
-  --prompt TEXT                  Interactive initial prompt; requires --agent
-  -d, --detach                   Return immediately without attaching (opt-in)
-  --json                         One JSON result on stdout; progress/workload output on stderr
-  --skill                        Agent guidance and recommended workflows
-  -V, --version                  Print the installed CLI version
-  --rm                           Remove when the sandbox stops; chosen with run
-  --herdr                        Register with host hc and show terminals in Herdr
-  --rex                          Open workloads in a local Rex session (incompatible with Herdr options)
-  --hc-session NAME              Select host core session (implies --herdr)
-  --herdr-space ID [--herdr-tab ID]   With shell: select a space/tab belonging to this sandbox
-  --terminal ID_OR_NAME           Name a new terminal or select one to attach
-  --exec COMMAND ARG...          Literal custom command; consumes remaining arguments
-  --mount-git [PATH]              Share a checkout and Git metadata; start at its root (default: current checkout)
-  --git-name NAME --git-email EMAIL   Override author/committer identity resolved from the host checkout
-  --mount-codex-auth              Mount only host Codex auth.json read-only
-  --copy-agy-auth                 Copy the host Antigravity login into a new agy sandbox
-  --use-host-login                Opt into the selected agent's host login on creation
-  --login-file PATH               Private Claude setup-token or OpenCode credential export; requires --use-host-login
-  --mount-skills                  Share host agent skills read-only
-  -v, --volume SOURCE:TARGET:ro|rw  Share a directory at an absolute guest path (repeatable)
-  --no-nested-containers          Start an older or custom image without rootless Podman setup
-  --publish HOST_PORT:GUEST_PORT  Forward macOS loopback TCP to the guest (repeatable)
-Creation: --home PATH --image TAG --dns IP --cpus N --memory 4G
-Without --mount-git, workloads start in /workspace; --volume does not select the working directory.
-By default /workspace is guest-local; a directory mounted there becomes the starting location.
-Build/scan: --engine container|docker --profile base|codex|opencode|claude|agy
-Foreground is the default. For hc supervision, launch directly from its host terminal with --detach --prompt.
-Exiting or detaching any terminal leaves its sandbox running. Bare invocation prints help.
-Agent? Run: agent-sandbox --skill
-JSON managed launches require --detach except with run --rex; interactive attach is unavailable in JSON mode.
-Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
+
+Commands:
+  run --name NAME                  Create a sandbox and open a shell or agent
+  start --name NAME                Restart a stopped sandbox
+  shell --name NAME                Open another terminal
+  attach --name NAME --terminal ID Reconnect to an existing terminal
+  terminals --name NAME            List terminal IDs and names
+  stop --name NAME                 Stop processes; keep files unless created with --rm
+  delete --name NAME               Delete the sandbox and its guest files
+  status                           List managed sandboxes
+  register rex|herdr               Register a command palette
+  build                            Build an image
+  scan                             Scan an image for vulnerabilities and secrets
+
+Workload and output:
+  --agent codex|claude|opencode|agy Select an agent; omit for Bash
+  --prompt TEXT                    Initial prompt (requires --agent; not with --exec)
+  --exec COMMAND ARG...            Run a literal command; consumes remaining arguments
+  --terminal ID_OR_NAME            Name or select a terminal
+  -d, --detach                     Return without attaching
+  --json                           Result on stdout; logs and workload output on stderr
+  --skill                          Print agent guidance
+  -V, --version                    Print the CLI version
+
+Host sharing (run only; opt-in):
+  --mount-git [PATH]                Share checkout and Git metadata read/write
+  --git-name NAME                   Override Git author and committer name
+  --git-email EMAIL                 Override Git author and committer email
+  --use-host-login                 Reuse the selected agent's host login
+  --login-file PATH                Private Claude or OpenCode login file (requires --use-host-login)
+  --mount-codex-auth               Mount host Codex auth.json read-only
+  --copy-agy-auth                  Copy host Antigravity login
+  --mount-skills                   Share host agent skills read-only
+  -v, --volume SOURCE:TARGET:ro|rw Share a directory at an absolute guest path (repeatable)
+
+Resources (run only):
+  --rm                             Delete the sandbox on stop
+  --cpus N                         CPU count (default: 4)
+  --memory SIZE                    RAM (default: 4G)
+  --home PATH                      Host state and skills source
+  --publish HOST_PORT:GUEST_PORT   Forward Mac loopback TCP (repeatable)
+  --no-nested-containers           Disable rootless Podman setup
+
+Integrations:
+  --rex                            Open a local Rex session
+  --herdr                          Register with host hc and open in Herdr
+  --hc-session NAME                Select host hc core (implies --herdr)
+  --herdr-space ID [--herdr-tab ID] Select a space/tab with shell
+
+Images:
+  --image TAG                      Use a custom image tag
+  --dns IP                         DNS resolver (Apple Container)
+  --engine container|docker        Build or scan runtime
+  --profile base|codex|claude|opencode|agy  Build or scan profile
+
+Notes:
+  Workloads attach by default. Exiting or detaching leaves the sandbox running.
+  --mount-git defaults to the current checkout and starts at its root.
+  Without --mount-git, workloads start in /workspace.
+  Choose either --rex or --herdr at creation.
+  Put launcher options before --exec. Use a shell for shell syntax.
+  Managed JSON launches require --detach, except run --rex. Attach is interactive.
+  For hc supervision, launch from its host terminal with --detach --prompt.`;
       if (!options.json) console.log(text);
       respond({ text });
       return;
     }
+    prepareRuntime?.();
     if (command === "status" || command === "palette-sandboxes") {
       const palette = command === "palette-sandboxes";
       if (palette) ensureContainerService(executable("container"));
@@ -1480,7 +1618,7 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
       respond({
         engine: options.engine ?? "container",
         profile: options.profile ?? "base",
-        image: options.image ?? `agent-sandbox:${options.profile ?? "base"}`,
+        image: options.image ?? defaultImage(options.profile ?? "base"),
       });
       return;
     }
@@ -1488,7 +1626,7 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
       const engine = options.engine ?? "container";
       const image =
         options.image ??
-        `agent-sandbox:${options.agent ?? options.profile ?? "base"}`;
+        defaultImage(options.agent ?? options.profile ?? "base");
       const report = scanImage(engine, image, options.json);
       respond({ engine, image, report });
       return;
@@ -1568,6 +1706,7 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
 }
 
 if (
+  !isSea() &&
   process.argv[1] &&
   existsSync(process.argv[1]) &&
   pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url

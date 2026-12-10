@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,10 +12,11 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "../packages/cli/src/sandbox.ts";
 
@@ -45,17 +47,27 @@ else if (args[0] === 'image' && args[1] === 'save') {
 }
 else if (args[0] === 'image' && args[1] === 'inspect') {
   if (process.env.JSON_TEST_INSPECT_EXIT) process.exit(Number(process.env.JSON_TEST_INSPECT_EXIT));
-  if (args.at(-1) === process.env.JSON_TEST_MISSING_IMAGE && !fs.existsSync(process.env.JSON_TEST_BUILT_IMAGE)) {
+  if (args.at(-1).startsWith(process.env.JSON_TEST_MISSING_IMAGE ?? '!') && !fs.existsSync(process.env.JSON_TEST_BUILT_IMAGE)) {
     console.error('Error: image not found: ' + args.at(-1));
     process.exit(1);
   }
-  const images = {'fixture/requested:dev':'sha256:requested','agent-sandbox:base':'sha256:base','agent-sandbox:codex':'sha256:codex','agent-sandbox:opencode':'sha256:opencode','agent-sandbox:claude':'sha256:claude','agent-sandbox:agy':'sha256:agy'};
-  const digest = images[args.at(-1)];
+  const profile = /^agent-sandbox:(base|codex|opencode|claude|agy)-v[0-9]+[.][0-9]+[.][0-9]+-(arm64|x64)-[a-f0-9]{64}$/.exec(args.at(-1));
+  const digest = args.at(-1) === 'fixture/requested:dev' ? 'sha256:requested' : profile && 'sha256:' + profile[1];
   if (!digest) { console.error('Unexpected image reference: ' + args.at(-1)); process.exit(8); }
   console.log(digest + ' linux/arm64');
 }
 else if (args[0] === 'build' && process.env.JSON_TEST_BUILT_IMAGE) {
   fs.writeFileSync(process.env.JSON_TEST_BUILT_IMAGE, args[args.indexOf('--tag')+1]);
+  if (process.env.JSON_TEST_BUILD_CONTEXT) {
+    const path = require('node:path');
+    const context = args.at(-1);
+    const archive = args.find((arg) => arg.startsWith('OS_ARCHIVE=')).slice('OS_ARCHIVE='.length);
+    fs.writeFileSync(process.env.JSON_TEST_BUILD_CONTEXT, JSON.stringify({
+      context, archive,
+      files: fs.readdirSync(context, {recursive:true}).filter((file) => fs.statSync(path.join(context,file)).isFile()).sort(),
+      contents: fs.readFileSync(path.join(context,archive),'utf8'),
+    }));
+  }
   console.log('image build output');
 }
 else if (args[0] === 'ls') console.log(process.env.JSON_TEST_LIST ?? JSON.stringify([{configuration:{id:name,labels:{'dev.agent-container.managed':'true'},private:'must not leak'},status:{state:'running'}},{configuration:{id:'legacy',labels:{'dev.codex-sandbox.managed':'true'}},status:{state:'stopped'}},{configuration:{id:'unrelated',labels:{}},status:{state:'running'}},{configuration:{id:'boolean-label',labels:{'dev.agent-container.managed':true}},status:{state:'running'}}]));
@@ -114,6 +126,7 @@ console.log('scanner progress');
       DOCKER_HOST: "",
       DOCKER_CONTEXT: "",
       PATH: `${bin}:${process.env.PATH}`,
+      XDG_CACHE_HOME: join(root, "cache"),
       JSON_TEST_LOG: log,
     });
   } finally {
@@ -129,13 +142,33 @@ function invoke(args: string[], env: NodeJS.ProcessEnv, input?: string) {
   });
 }
 
-test("run builds its missing bundled profile and reuses the built image", () =>
-  fixture((root, env) => {
-    env.JSON_TEST_MISSING_IMAGE = "agent-sandbox:agy";
-    env.JSON_TEST_BUILT_IMAGE = join(root, "built-image");
-    writeFileSync(
-      join(root, "bin", "apko"),
-      `#!${process.execPath}
+function copyImageInputs(root: string) {
+  for (const file of [
+    "Dockerfile",
+    ".dockerignore",
+    "mise.toml",
+    "mise.lock",
+    "pnpm-workspace.yaml",
+    ...globSync(
+      [
+        "packages/cli/image/*.ts",
+        "packages/cli/image/*.json",
+        "packages/cli/image/*.yaml",
+        "packages/cli/image/tools/*/package.json",
+        "packages/cli/image/tools/*/pnpm-lock.yaml",
+      ],
+      { cwd: ROOT },
+    ),
+  ]) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    copyFileSync(join(ROOT, file), join(root, file));
+  }
+}
+
+function mockApko(root: string) {
+  writeFileSync(
+    join(root, "bin", "apko"),
+    `#!${process.execPath}
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const args = process.argv.slice(2), out = args.at(-1);
 fs.appendFileSync(process.env.JSON_TEST_LOG, JSON.stringify(['apko', ...args]) + '\\n');
@@ -145,8 +178,196 @@ fs.mkdirSync(blobs, { recursive: true });
 fs.writeFileSync(path.join(blobs, digest), out);
 fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({layers:[{digest:'sha256:'+digest,mediaType:'application/vnd.oci.image.layer.v1.tar+gzip'}]}));
 `,
-      { mode: 0o755 },
+    { mode: 0o755 },
+  );
+}
+
+test("default image identity tracks common and profile-specific build inputs, not the CLI version", () =>
+  fixture((root, env) => {
+    copyImageInputs(root);
+    writeFileSync(
+      join(root, "package.json"),
+      '{"type":"module","version":"0.0.1"}',
     );
+    mkdirSync(join(root, "packages/cli/src"), { recursive: true });
+    for (const file of ["build-os.ts", "paths.ts"])
+      copyFileSync(
+        join(ROOT, "packages/cli/src", file),
+        join(root, "packages/cli/src", file),
+      );
+    const tag = (
+      profile: string,
+      extraEnv: NodeJS.ProcessEnv = {},
+      method = "imageInputDigest",
+    ) =>
+      execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import { ${method} } from ${JSON.stringify(join(root, "packages/cli/src/build-os.ts"))}; console.log(${method}(process.argv[1]));`,
+          profile,
+        ],
+        { encoding: "utf8", env: { ...env, ...extraEnv } },
+      ).trim();
+    const base = tag("base");
+    const codex = tag("codex");
+    assert.match(
+      tag("base", {}, "defaultImage"),
+      /^agent-sandbox:base-v\d+\.\d+\.\d+-(arm64|x64)-[a-f0-9]{64}$/,
+    );
+    assert.match(
+      tag("codex", {}, "defaultImage"),
+      /^agent-sandbox:codex-v\d+\.\d+\.\d+-(arm64|x64)-[a-f0-9]{64}$/,
+    );
+    const builder = join(root, "packages/cli/src/build-os.ts");
+    const originalBuilder = readFileSync(builder, "utf8");
+    writeFileSync(
+      builder,
+      `${originalBuilder}\n// changed image builder fixture\n`,
+    );
+    assert.notEqual(tag("base"), base);
+    assert.notEqual(tag("codex"), codex);
+    writeFileSync(builder, originalBuilder);
+
+    writeFileSync(
+      join(root, "package.json"),
+      '{"type":"module","version":"999.0.0"}',
+    );
+    assert.equal(tag("base"), base);
+    assert.equal(tag("codex"), codex);
+    const hostLock = join(root, "mise.lock");
+    const original = readFileSync(hostLock, "utf8");
+    const unrelatedChange = original.replace(
+      /(\[\[tools\.biome\]\]\nversion = )"[^"]+"/,
+      '$1"999.0.0"',
+    );
+    assert.notEqual(unrelatedChange, original);
+    writeFileSync(hostLock, unrelatedChange);
+    assert.equal(tag("base"), base);
+    const builderChange = original.replace(
+      /(\[\[tools\.apko\]\]\nversion = )"[^"]+"/,
+      '$1"999.0.0"',
+    );
+    assert.notEqual(builderChange, original);
+    writeFileSync(hostLock, builderChange);
+    assert.notEqual(tag("base"), base);
+    writeFileSync(hostLock, original);
+    writeFileSync(
+      join(root, "packages/cli/image/tools/codex/pnpm-lock.yaml"),
+      "changed codex lock",
+    );
+    assert.equal(tag("base"), base);
+    const changedCodex = tag("codex");
+    assert.notEqual(changedCodex, codex);
+    assert.throws(
+      () => tag("codex", {}, "defaultImage"),
+      /Image inputs changed for codex without a version bump/,
+    );
+    const versionsPath = join(root, "packages/cli/image/versions.json");
+    const versions = JSON.parse(readFileSync(versionsPath, "utf8"));
+    mkdirSync(join(root, "scripts"));
+    const bump = join(root, "scripts/image-versions.ts");
+    copyFileSync(join(ROOT, "scripts/image-versions.ts"), bump);
+    execFileSync(process.execPath, [bump, "--bump"], { env });
+    const updated = JSON.parse(readFileSync(versionsPath, "utf8"));
+    const [major, minor, patch] = versions.codex.version.split(".").map(BigInt);
+    const bumpedVersion = `${major}.${minor}.${patch + 1n}`;
+    assert.deepEqual(updated, {
+      ...versions,
+      codex: { digest: changedCodex, version: bumpedVersion },
+    });
+    execFileSync(process.execPath, [bump, "--bump"], { env });
+    assert.deepEqual(JSON.parse(readFileSync(versionsPath, "utf8")), updated);
+    assert.match(
+      tag("codex", {}, "defaultImage"),
+      new RegExp(
+        `^agent-sandbox:codex-v${bumpedVersion.replaceAll(".", "[.]")}-`,
+      ),
+    );
+    assert.equal(tag("base", { IMAGE_CODEX_VERSION: "future" }), base);
+    assert.notEqual(
+      tag("codex", { IMAGE_CODEX_VERSION: "future" }),
+      changedCodex,
+    );
+    writeFileSync(
+      join(root, "packages/cli/image/apko.lock.json"),
+      "changed OS lock",
+    );
+    assert.notEqual(tag("base"), base);
+    assert.notEqual(tag("codex"), changedCodex);
+  }));
+
+test("only development tasks mark sandboxes for checkout cleanup", () =>
+  fixture((root, env) => {
+    const args = [
+      "run",
+      "--name",
+      "json-test",
+      "--home",
+      root,
+      "--detach",
+      "--json",
+    ];
+    const ordinary = { ...env, AGENT_SANDBOX_DEV_ROOT: join(root, "deleted") };
+    assert.equal(invoke(args, ordinary).status, 0);
+    const marked = invoke([...args, "--development-root", root], env);
+    assert.equal(marked.status, 0, marked.stderr);
+    const invalid = invoke(
+      [...args, "--development-root", join(root, "missing")],
+      env,
+    );
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stdout, /existing directory/);
+    const runs = readFileSync(env.JSON_TEST_LOG!, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[])
+      .filter((call) => call[0] === "run");
+    assert.equal(runs.length, 2);
+    assert.ok(
+      !runs[0].some((arg) =>
+        arg.startsWith("dev.agent-container.development-root="),
+      ),
+    );
+    assert.ok(
+      runs[1].includes(
+        `dev.agent-container.development-root=${realpathSync(root)}`,
+      ),
+    );
+  }));
+
+test("run does not build or launch after an image inspection error", () =>
+  fixture((root, env) => {
+    const result = invoke(
+      ["run", "--name", "json-test", "--detach", "--json"],
+      {
+        ...env,
+        JSON_TEST_INSPECT_EXIT: "7",
+        JSON_TEST_BUILT_IMAGE: join(root, "built-image"),
+      },
+    );
+    assert.equal(result.status, 7, result.stderr);
+    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[]);
+    assert.ok(
+      calls.some(
+        ([command, operation]) =>
+          command === "image" && operation === "inspect",
+      ),
+    );
+    assert.ok(
+      !calls.some(([command]) => command === "build" || command === "run"),
+    );
+  }));
+
+test("run builds its missing bundled profile and reuses the built image", () =>
+  fixture((root, env) => {
+    env.JSON_TEST_MISSING_IMAGE = "agent-sandbox:agy-";
+    env.JSON_TEST_BUILT_IMAGE = join(root, "built-image");
+    mockApko(root);
     const calls = (): string[][] =>
       readFileSync(env.JSON_TEST_LOG!, "utf8")
         .trim()
@@ -196,17 +417,17 @@ fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({layers:[{digest:'
               : args.at(-1),
           ]),
         [
-          ["image", "agent-sandbox:agy"],
+          ["image", readFileSync(env.JSON_TEST_BUILT_IMAGE!, "utf8")],
           ["build", "agy"],
-          ["run", "agent-sandbox:agy"],
-          ["image", "agent-sandbox:agy"],
-          ["run", "agent-sandbox:agy"],
+          ["run", readFileSync(env.JSON_TEST_BUILT_IMAGE!, "utf8")],
+          ["image", readFileSync(env.JSON_TEST_BUILT_IMAGE!, "utf8")],
+          ["run", readFileSync(env.JSON_TEST_BUILT_IMAGE!, "utf8")],
           ["run", "fixture/requested:dev"],
         ],
       );
-      assert.equal(
+      assert.match(
         readFileSync(env.JSON_TEST_BUILT_IMAGE!, "utf8"),
-        "agent-sandbox:agy",
+        /^agent-sandbox:agy-v\d+\.\d+\.\d+-(arm64|x64)-[a-f0-9]{64}$/,
       );
     } finally {
       const apko = calls().find(([command]) => command === "apko");
@@ -222,6 +443,57 @@ fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({layers:[{digest:'
           force: true,
         });
     }
+  }));
+
+test("packaged builds stage only release image inputs and write generated artifacts outside the release", () =>
+  fixture((root, env) => {
+    const release = join(root, "release");
+    copyImageInputs(release);
+    writeFileSync(join(release, "package.json"), '{"type":"module"}');
+    writeFileSync(join(release, ".agent-sandbox-release"), "");
+    writeFileSync(join(release, "unrelated-private-file"), "not a build input");
+    mkdirSync(join(release, "packages/cli/src"), { recursive: true });
+    for (const file of ["build-os.ts", "paths.ts"])
+      copyFileSync(
+        join(ROOT, "packages/cli/src", file),
+        join(release, "packages/cli/src", file),
+      );
+    mockApko(root);
+    env.HOME = root;
+    env.JSON_TEST_BUILT_IMAGE = join(root, "built-image");
+    env.JSON_TEST_BUILD_CONTEXT = join(root, "context.json");
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { buildOS, buildImage } from ${JSON.stringify(join(release, "packages/cli/src/build-os.ts"))}; buildImage({profile:"base"}, buildOS());`,
+      ],
+      { env, encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const { context, archive, files, contents } = JSON.parse(
+      readFileSync(env.JSON_TEST_BUILD_CONTEXT, "utf8"),
+    );
+    assert.notEqual(context, release);
+    assert.throws(() => statSync(context), /ENOENT/);
+    assert.throws(() => statSync(join(release, ".artifacts")), /ENOENT/);
+    assert.ok(files.includes("Dockerfile"));
+    assert.ok(files.includes("packages/cli/image/apko.lock.json"));
+    assert.ok(files.includes("packages/cli/image/tools/codex/pnpm-lock.yaml"));
+    assert.ok(files.includes(archive));
+    assert.ok(!files.includes("unrelated-private-file"));
+    assert.equal(
+      readFileSync(
+        join(
+          env.XDG_CACHE_HOME!,
+          "agent-sandbox/build",
+          archive.split("/").at(-1),
+        ),
+        "utf8",
+      ),
+      contents,
+    );
   }));
 
 test("Antigravity login is copied only when requested and never passed as a mount or argument", () =>
@@ -791,6 +1063,56 @@ test("palette checkout discovery limits results to the selected search folder", 
       JSON.parse(missing.stdout).error.message,
       /checkout search folder/,
     );
+  }));
+
+test("palette checkout cache is reused, refreshed, and expires without authorizing stale mounts", () =>
+  fixture((root, env) => {
+    const home = realpathSync(root);
+    const first = join(home, "first");
+    const added = join(home, "added");
+    const later = join(home, "later");
+    const list = (...args: string[]) => {
+      const result = invoke(["palette-checkouts", "--json", ...args], {
+        ...env,
+        HOME: home,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout).data.checkouts;
+    };
+    execFileSync("git", ["init", "-q", first]);
+    assert.deepEqual(list(), [{ path: first, title: "first" }]);
+    rmSync(first, { recursive: true });
+    execFileSync("git", ["init", "-q", added]);
+    assert.deepEqual(list(), [{ path: first, title: "first" }]);
+    const stale = invoke(["palette-context", "--mount-git", first, "--json"], {
+      ...env,
+      HOME: home,
+    });
+    assert.equal(stale.status, 0, stale.stderr);
+    assert.equal(JSON.parse(stale.stdout).data.checkout, null);
+    assert.deepEqual(list("--refresh"), [{ path: added, title: "added" }]);
+    // Expire the cached listing and prove that the next load scans again.
+    const cache = join(env.XDG_CACHE_HOME!, "agent-sandbox", "checkouts");
+    const expired = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    for (const file of readdirSync(cache))
+      utimesSync(join(cache, file), expired, expired);
+    execFileSync("git", ["init", "-q", later]);
+    assert.deepEqual(list(), [
+      { path: added, title: "added" },
+      { path: later, title: "later" },
+    ]);
+    const library = join(home, "Library", "repo");
+    mkdirSync(library, { recursive: true });
+    execFileSync("git", ["init", "-q", library]);
+    assert.deepEqual(list("--project-root", home), [
+      { path: added, title: "added" },
+      { path: later, title: "later" },
+      { path: library, title: "Library/repo" },
+    ]);
+    assert.deepEqual(list(), [
+      { path: added, title: "added" },
+      { path: later, title: "later" },
+    ]);
   }));
 
 test("palette checkout discovery skips invalid repositories and still visits their children", () =>
@@ -1450,7 +1772,7 @@ test("profile scans continue after findings and preserve execution-error precede
   fixture((root, env) => {
     mkdirSync(join(root, "scripts"));
     mkdirSync(join(root, "packages/cli/src"), { recursive: true });
-    mkdirSync(join(root, "packages/cli/image"));
+    copyImageInputs(root);
     for (const file of [
       "packages/cli/image/packages.ts",
       "packages/cli/src/profiles.ts",

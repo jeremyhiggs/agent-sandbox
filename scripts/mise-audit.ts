@@ -16,7 +16,7 @@ const lock: { tools: Record<string, { backend: string; version: string }[]> } =
   JSON.parse(
     execFileSync("taplo", ["get", "-f", "mise.lock", "-o", "json"], options),
   );
-// Explicit backends let Linux audit macOS-only pins without installing them.
+// Name each backend so Linux can audit Mac pins without installing them.
 const pins = Object.values(lock.tools).flatMap((entries) =>
   entries.map(({ backend, version }) => `${backend}@${version}`),
 );
