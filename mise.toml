@@ -1,5 +1,5 @@
 [tools]
-node = "24.22.3"
+node = "26.13.1"
 pnpm = "12.25.1"
 biome = "2.6.7"
 "npm:typescript" = "7.0.2"
@@ -72,8 +72,8 @@ run = [
 [tasks."lint:smells"]
 description = "Report code complexity and duplicate code without a threshold"
 run = [
-  "jscpd --complexity --format typescript,javascript,lua,bash,c,swift --reporters console packages scripts tests",
-  "jscpd --format typescript,javascript,lua,bash,c,swift --reporters console --fail-on-empty packages scripts tests",
+  "jscpd --complexity --format typescript,javascript,lua,bash,swift --reporters console packages scripts tests",
+  "jscpd --format typescript,javascript,lua,bash,swift --reporters console --fail-on-empty packages scripts tests",
 ]
 
 [tasks."lint:prose"]
@@ -84,19 +84,17 @@ run = "bash scripts/check-prose.sh"
 run = "bash scripts/test-lint-workflows.sh"
 
 [tasks."fmt:native"]
-description = "Format C and Swift with the macOS toolchain"
+description = "Format Swift with the macOS toolchain"
 run = """
 if [ "$(uname -s)" = Darwin ]; then
-  xcrun clang-format -i packages/cli/launcher.c
   xcrun swift-format format --in-place packages/rex/screenshot-window.swift
 fi
 """
 
 [tasks."lint:native"]
-description = "Check C and Swift formatting on macOS"
+description = "Check Swift formatting on macOS"
 run = """
 if [ "$(uname -s)" = Darwin ]; then
-  xcrun clang-format --dry-run --Werror packages/cli/launcher.c
   xcrun swift-format lint --strict packages/rex/screenshot-window.swift
 fi
 """
@@ -187,7 +185,8 @@ description = "Test version detection and publication guards without publishing"
 run = "node --test tests/release-plan.test.ts"
 
 [tasks.package]
-description = "Build the macOS arm64 release archive and SHA-256 manifest"
+description = "Build the macOS arm64 SEA and release archive with SHA-256 manifest"
+depends = ["setup"]
 run = "node scripts/package-release.ts"
 
 [tasks."test:package"]

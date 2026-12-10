@@ -34,7 +34,7 @@ Biome rejects unused imports and variables, redundant catch-and-rethrow blocks, 
 - Vale checks docs and source comments with Voices, Direct and write-good.
   Fix all warnings and errors. Only `write-good.Adverbs` stays off. Keep
   grammars and style archives pinned and check their hashes before unpacking.
-  Vale checks TypeScript, JavaScript, Lua, C, YAML and TOML comments. Its pinned
+  Vale checks TypeScript, JavaScript, Lua, YAML and TOML comments. Its pinned
   version does not map shell or Swift source to a grammar. Use their own tools.
 
 ## Before pushing or updating a PR
@@ -88,7 +88,8 @@ If a scan holds the shared Trivy cache lock, use a separate cache. Do not turn o
 - Keep workflow YAML declarative and release checks in named Mise tasks.
   Shell guards must explicitly fail on macOS Bash 3.2, including when called
   from a conditional. Use Mise global installation, explicit registration and
-  the bundled skill; do not add a separate installer.
+  the bundled skill; do not add a separate installer. Build the macOS arm64 CLI
+  as a Node SEA. Keep image build files alongside the binary.
 - Run dependency and image audits daily at 00:00 UTC. Enable Dependabot alerts
   only, not automated update PRs.
 

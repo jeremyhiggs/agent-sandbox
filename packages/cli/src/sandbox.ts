@@ -26,6 +26,7 @@ import {
   resolve,
   sep,
 } from "node:path";
+import { isSea } from "node:sea";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { executable, failureExitCode, run } from "../../../scripts/process.ts";
@@ -1418,7 +1419,7 @@ export function parseInvocation(input: string[]) {
   return { command, options, argv, name, custom: custom !== undefined };
 }
 
-async function main(): Promise<void> {
+export async function main(prepareRuntime?: () => void): Promise<void> {
   const input = process.argv.slice(2);
   let command = input[0]?.startsWith("-") ? "unknown" : (input[0] ?? "help");
   try {
@@ -1557,6 +1558,7 @@ Notes:
       respond({ text });
       return;
     }
+    prepareRuntime?.();
     if (command === "status" || command === "palette-sandboxes") {
       const palette = command === "palette-sandboxes";
       if (palette) ensureContainerService(executable("container"));
@@ -1686,6 +1688,7 @@ Notes:
 }
 
 if (
+  !isSea() &&
   process.argv[1] &&
   existsSync(process.argv[1]) &&
   pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url

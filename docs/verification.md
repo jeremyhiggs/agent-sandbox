@@ -44,7 +44,6 @@ The full `check` task includes lint and type checks. Vale checks docs and commen
 | TOML                                             | Taplo        | Taplo                     |
 | Shell scripts                                    | shfmt        | ShellCheck                |
 | Lua scripts (Rex)                                | StyLua       | Lua Language Server       |
-| C launcher (Mac)                                 | clang-format | clang-format and clang    |
 | Swift helper (Mac)                               | swift-format | swift-format and swiftc   |
 
 Use `mise run fmt:lua` or `mise run lint:lua` to run just the Rex Lua checks.
@@ -67,7 +66,7 @@ and `agy`, then runs the runtime checks and scans. It still scans if a runtime
 check fails. Report the architecture you tested. The two runtimes have separate
 image stores.
 
-On Apple silicon, `mise run test:package` builds the release archive. It checks the SHA-256 and files and runs the launcher outside the repo. CI uploads the archive and checks it on a fresh Mac with `mise run test:release-binary`. These checks do not prove a live Mise install or launch in Apple Container. Run `mise run test:package:live` on a Mac to build the image and test the CLI from the archive.
+On Apple silicon, `mise run test:package` builds the release archive. It checks the SHA-256, files and ad hoc signature. It runs the Node SEA binary outside the repo, with no Node on PATH. CI uploads the archive and checks it on a fresh Mac with `mise run test:release-binary`. These checks do not prove a live Mise install or launch in Apple Container. Run `mise run test:package:live` on a Mac to build the image and test the CLI from the archive.
 
 Test images you already built with `mise run check:image:runtime` for Apple Container or `mise run check:image:runtime:ci` for Docker.
 

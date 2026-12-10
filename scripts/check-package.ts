@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  accessSync,
+  constants,
   cpSync,
   existsSync,
   mkdirSync,
@@ -35,9 +37,14 @@ try {
   execFileSync("tar", ["-xzf", archive, "-C", scratch]);
   const installation = join(scratch, name);
   const binary = join(installation, "agent-sandbox");
+  accessSync(binary, constants.X_OK);
   assert.match(
     execFileSync("file", [binary], { encoding: "utf8" }),
     /Mach-O.*arm64/,
+  );
+  execFileSync("/usr/bin/codesign", ["--verify", "--strict", binary]);
+  assert.ok(
+    readFileSync(join(installation, "NODE-LICENSE.txt"), "utf8").length,
   );
   for (const file of [
     "Dockerfile",
@@ -54,7 +61,13 @@ try {
       readFileSync(join(ROOT, file)),
     );
   }
-  for (const file of [".git", ".env", "node_modules", ".artifacts"])
+  for (const file of [
+    ".git",
+    ".env",
+    "node_modules",
+    ".artifacts",
+    "packages/cli/src/sandbox.ts",
+  ])
     assert.ok(
       !existsSync(join(installation, file)),
       `Unexpected package file: ${file}`,
@@ -68,10 +81,16 @@ try {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "inherit"],
     });
-  assert.equal(run(["--version"]), `agent-sandbox ${version}\n`);
-  assert.match(run(["--help"]), /Usage: agent-sandbox/);
   assert.equal(
-    run(["--skill"]),
+    run(["--version"], { ...process.env, PATH: "/usr/bin:/bin" }),
+    `agent-sandbox ${version}\n`,
+  );
+  assert.match(
+    run(["--help"], { ...process.env, PATH: "/usr/bin:/bin" }),
+    /Usage: agent-sandbox/,
+  );
+  assert.equal(
+    run(["--skill"], { ...process.env, PATH: "/usr/bin:/bin" }),
     readFileSync(join(installation, "skills/agent-sandbox/SKILL.md"), "utf8"),
   );
   execFileSync("git", ["init", "-q", scratch]);
@@ -90,6 +109,37 @@ try {
   mkdirSync(tools);
   for (const tool of ["rex", "herdr-app"])
     writeFileSync(join(tools, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  writeFileSync(
+    join(tools, "mise"),
+    `#!/bin/sh
+set -eu
+[ "$1" = -C ] && [ "$3" = exec ] && [ "$4" = -- ]
+[ "$MISE_TRUSTED_CONFIG_PATHS" = "$2/mise.toml" ]
+cd "$2"
+shift 4
+exec "$@"
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(tools, "container"),
+    `#!/bin/sh
+set -eu
+[ "$PWD" = "$EXPECTED_CWD" ]
+[ "$1" = ls ]
+printf '[]\n'
+`,
+    { mode: 0o755 },
+  );
+  const status = JSON.parse(
+    run(["status", "--json"], {
+      ...process.env,
+      PATH: `${tools}:/usr/bin:/bin`,
+      EXPECTED_CWD: realpathSync(scratch),
+    }),
+  );
+  assert.equal(status.ok, true);
+  assert.deepEqual(status.data.sandboxes, []);
   const rexConfig = join(scratch, "rex.lua");
   const herdrHome = join(scratch, "herdr");
   const registrationEnv = {
@@ -176,7 +226,7 @@ try {
     "CLI wrote into release directory",
   );
   console.log(
-    `Verified native package ${name} from outside the source checkout`,
+    `Verified release package ${name} from outside the source checkout`,
   );
 } finally {
   rmSync(scratch, { recursive: true, force: true });

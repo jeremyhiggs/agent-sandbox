@@ -9,7 +9,7 @@ See what changed in [0.4.0](CHANGELOG.md).
 ## Install
 
 You need an Apple silicon Mac, Git and [Mise](https://mise.jdx.dev) 2026.11.12
-or later. Agent Sandbox uses Apple's `container` runtime.
+or later. Agent Sandbox uses Apple's `container` runtime. The CLI includes Node.js.
 
 ```sh
 mise use -g github:jeremyhiggs/agent-sandbox@0.4.0

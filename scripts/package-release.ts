@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,7 +10,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { build } from "esbuild";
 import { ROOT } from "../packages/cli/src/paths.ts";
 import { copyRuntime } from "../packages/cli/src/runtime-files.ts";
 
@@ -28,21 +30,40 @@ try {
   copyRuntime(release);
   writeFileSync(join(release, ".agent-sandbox-release"), `${version}\n`);
   const executable = join(release, "agent-sandbox");
-  execFileSync(
-    "xcrun",
-    [
-      "clang",
-      "-arch",
-      "arm64",
-      "-O2",
-      "-Wall",
-      "-Wextra",
-      "-Werror",
-      join(ROOT, "packages/cli/launcher.c"),
-      "-o",
-      executable,
-    ],
-    { stdio: "inherit" },
+  const bundle = join(scratch, "cli.mjs");
+  await build({
+    absWorkingDir: ROOT,
+    entryPoints: ["scripts/sea-entry.ts"],
+    bundle: true,
+    platform: "node",
+    target: "node26",
+    format: "esm",
+    outfile: bundle,
+    legalComments: "eof",
+  });
+  const sea = join(scratch, "sea.json");
+  writeFileSync(
+    sea,
+    JSON.stringify({
+      main: bundle,
+      mainFormat: "module",
+      output: executable,
+      execArgvExtension: "none",
+      disableExperimentalSEAWarning: true,
+    }),
+  );
+  execFileSync(process.execPath, ["--build-sea", sea], { stdio: "inherit" });
+  execFileSync("/usr/bin/codesign", [
+    "--force",
+    "--sign",
+    "-",
+    "--identifier",
+    "local.agent-sandbox",
+    executable,
+  ]);
+  copyFileSync(
+    join(dirname(process.execPath), "..", "LICENSE"),
+    join(release, "NODE-LICENSE.txt"),
   );
   mkdirSync(dist, { recursive: true });
   const archive = `${name}.tar.gz`;

@@ -24,7 +24,7 @@ mise x -- agent-sandbox --version
 Activate Mise or add its shims to `PATH`. To switch versions, run `mise use -g`
 with the desired version and repeat palette registration.
 
-Mise keeps the launcher and its assets together. The launcher uses the release's locked config and keeps your working folder. Builds write to `~/Library/Caches/agent-sandbox/build`.
+Mise keeps the binary and its assets together. The binary includes Node.js and the CLI. Commands that need the container tools use the release's locked Mise config. They keep your working folder. Builds write to `~/Library/Caches/agent-sandbox/build`.
 
 ### Manual release installation
 

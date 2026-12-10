@@ -6,7 +6,7 @@ We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](htt
 
 ### Added
 
-- Packaged the native macOS arm64 launcher and its assets for global Mise installation, with SHA-256 checksums.
+- Packaged the CLI as a Node SEA binary with its image assets. Install it on Apple silicon with Mise and check the SHA-256 manifest.
 - Added explicit `register rex` and `register herdr` commands. Repeat registration after switching releases.
 - Added independent image semantic versions and a gate for changes to build inputs. Existing sandboxes keep their images.
 - Added Back navigation, cached project discovery and manual refresh to both palettes.

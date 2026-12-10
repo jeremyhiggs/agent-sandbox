@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { AGENTS, PROFILES } from "../image/packages.ts";
 
-import { BUILD_ARTIFACTS, PACKAGED, ROOT } from "./paths.ts";
+import { BUILD_ARTIFACTS, CLI_DIR, PACKAGED, ROOT } from "./paths.ts";
 export const DEFAULT_DNS = process.env.CONTAINER_DNS ?? "1.1.1.1";
 
 const COMMON_IMAGE_ARGS = [
@@ -137,7 +137,7 @@ export function hasLocalImage(container: string, image: string): boolean {
 }
 
 export function prepareBuild(stdout: 1 | 2 = 1): string {
-  execFileSync("node", [join(import.meta.dirname, "check-locks.ts")], {
+  execFileSync("node", [join(CLI_DIR, "src", "check-locks.ts")], {
     stdio: ["inherit", stdout, 2],
   });
   return buildOS(stdout);
