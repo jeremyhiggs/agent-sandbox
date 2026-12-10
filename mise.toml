@@ -242,6 +242,11 @@ run = "node packages/rex/screenshots.ts"
 
 [tasks."demo:rex"]
 description = "Record a sandbox launch in a disposable Rex server and window"
+tools = { "github:openclaw/Peekaboo" = { version = "4.9.10", asset_pattern = "peekaboo-macos-universal.tar.gz", os = [
+  "macos",
+] }, ffmpeg = { version = "9.1.0", os = [
+  "macos",
+] } }
 run = "node packages/rex/demo.ts"
 
 [tasks."test:codex:live"]
