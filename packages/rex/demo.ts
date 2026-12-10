@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,6 +14,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 import { quote } from "../../scripts/process.ts";
 import {
   requireSmokeHost,
@@ -21,8 +23,16 @@ import {
 import { CLI_ENTRY, ROOT } from "../cli/src/paths.ts";
 import { findRexBinary } from "./session.ts";
 
+const { values } = parseArgs({
+  options: { variant: { type: "string", default: "shell" } },
+});
+const variant = values.variant;
+assert.ok(
+  variant === "shell" || variant === "codex",
+  "Use --variant shell or codex.",
+);
 requireSmokeHost();
-requireSmokeImage();
+requireSmokeImage(variant === "shell" ? "base" : "codex");
 const installed = "/Applications/Rex.app";
 const binary = findRexBinary();
 const bridge = join(
@@ -62,11 +72,16 @@ const app = join(root, "Rex Sandbox Demo.app");
 const socket = join(root, "runtime/rex/server.sock");
 const endpoint = pathToFileURL(socket).href.replace(/^file:/, "unix:");
 const work = join(root, "sample-api");
-const name = `sample-api-${basename(root).slice(-6).toLowerCase()}`;
 const config = join(root, "init.lua");
 const launcher = join(root, "agent-sandbox");
 const recording = join(root, "live.mov");
-const output = join(ROOT, "docs/images/rex-sandbox-demo.mp4");
+const output = join(
+  ROOT,
+  variant === "shell"
+    ? "docs/images/rex-sandbox-demo.mp4"
+    : "docs/images/rex-sandbox-codex.mp4",
+);
+const screenshot = join(root, "launch.png");
 const rex = (...args: string[]) =>
   run(binary, ["--autostart=false", "-S", endpoint, ...args]);
 const request = (...args: string[]) => JSON.parse(rex(...args, "--json"));
@@ -95,6 +110,7 @@ async function stop(child?: ChildProcess) {
 type Window = {
   window_id: number;
   window_title: string;
+  subrole?: string;
   is_on_screen: boolean;
   is_frontmost: boolean;
   bounds: { x: number; y: number; width: number; height: number };
@@ -108,7 +124,7 @@ const guest = () =>
     JSON.parse(run("container", ["ls", "--all", "--format", "json"])) as Guest[]
   ).find(
     ({ configuration }) =>
-      configuration.id === name &&
+      configuration.labels?.["dev.agent-container.checkout"] === work &&
       configuration.labels?.["dev.agent-container.rex-server"] === endpoint,
   );
 let server: ChildProcess | undefined;
@@ -231,10 +247,15 @@ try {
   const windows = (): Window[] => {
     const result = peek("window", "list", "--pid", pid);
     assert.equal(result.target_application_info?.pid, desktop?.pid);
-    return result.windows.filter((window: Window) => window.is_on_screen);
+    writeFileSync(join(root, "windows.json"), JSON.stringify(result));
+    return result.windows;
   };
   const main = await waitFor("sample workspace window", () =>
-    windows().find((window) => window.window_title?.includes("Sample API")),
+    windows().find(
+      (window) =>
+        window.subrole === "AXStandardWindow" &&
+        window.window_title?.includes("Sample API"),
+    ),
   );
   peek(
     "window",
@@ -244,10 +265,14 @@ try {
     "--window-id",
     String(main.window_id),
     "--verify",
+    ...(main.is_on_screen ? [] : ["--space-switch"]),
   );
   const focused = await waitFor("focused demo window", () =>
     windows().find(
-      (window) => window.window_id === main.window_id && window.is_frontmost,
+      (window) =>
+        window.window_id === main.window_id &&
+        window.is_frontmost &&
+        window.is_on_screen,
     ),
   );
   const { x, y, width, height } = focused.bounds;
@@ -264,17 +289,29 @@ try {
     "--window-id",
     String(window.window_id),
   ];
-  const picker = () =>
-    waitFor("palette inside recording", () =>
-      windows().find(
-        (window) =>
-          window.window_id !== main.window_id &&
-          window.bounds.x >= rx &&
-          window.bounds.y >= ry &&
-          window.bounds.x + window.bounds.width <= rx + rw &&
-          window.bounds.y + window.bounds.height <= ry + rh,
-      ),
+  const pickerWindow = () =>
+    windows().find(
+      (window) =>
+        window.window_id !== main.window_id &&
+        window.is_on_screen &&
+        window.bounds.x >= rx &&
+        window.bounds.y >= ry &&
+        window.bounds.x + window.bounds.width <= rx + rw &&
+        window.bounds.y + window.bounds.height <= ry + rh,
     );
+  const picker = () => waitFor("palette inside recording", pickerWindow);
+  const waitForMenu = (expected: RegExp) =>
+    waitFor("updated launch palette", () => {
+      const dialog = pickerWindow();
+      if (!dialog) return false;
+      try {
+        const state = peek("see", ...target(dialog), "--ocr", "--fresh");
+        return expected.test(JSON.stringify(state.ui_elements)) && dialog;
+      } catch {
+        // The prior picker may close before Rex draws the next one.
+        return false;
+      }
+    });
   async function select(text: string, expected: RegExp) {
     console.log(`Choose ${text}`);
     const dialog = await picker();
@@ -311,33 +348,80 @@ try {
   assert.equal(recorder.exitCode, null, "Screen recording failed to start.");
   rex("-C", client.client_id, "do", "client.palette.toggle");
   await select("Launch Agent Sandbox", /Launch Agent Sandbox/i);
-  await select("Use current checkout", /Use current checkout/i);
-  await select("Shell", /Shell/i);
-  await select(name, /"label":"Continue"/);
-  await select(`Launch ${name}`, new RegExp(`"label":"Launch ${name}"`, "i"));
+  await select(
+    variant === "shell" ? "Shell" : "Codex",
+    new RegExp(`"label":"${variant}"`, "i"),
+  );
+  const expectedMenu =
+    variant === "codex"
+      ? /(?=.*Launch with current checkout)(?=.*Disable host login in agent)/s
+      : /Launch with current checkout/;
+  const launchMenu = await waitForMenu(expectedMenu);
+  const menu = peek(
+    "see",
+    ...target(launchMenu),
+    "--ocr",
+    "--fresh",
+    "--retina",
+    "--path",
+    screenshot,
+  );
+  assert.match(JSON.stringify(menu.ui_elements), expectedMenu);
+  if (variant === "codex") {
+    // Show the default without transferring a real host login during capture.
+    assert.match(
+      JSON.stringify(menu.ui_elements),
+      /Disable host login in agent/i,
+    );
+    await select(
+      "Disable host login in agent",
+      /"label":"Disable host login in agent"/,
+    );
+    await waitForMenu(/Enable host login in agent/i);
+  }
+  await select(
+    "Launch with current checkout",
+    /"label":"Launch with current checkout"/,
+  );
   const container = await waitFor(
     "running sandbox",
     () => guest()?.status.state === "running" && guest(),
     30_000,
   );
-  await select("Done", /"label":"Done"/);
   const session =
     container.configuration.labels["dev.agent-container.rex-session"];
   assert.ok(session);
   const block = await waitFor("sandbox terminal", () => {
-    const view = request("session", "inspect", session);
-    return view.windows.find(
-      (window: { window_id: string }) =>
-        window.window_id === view.active_window_id,
-    )?.focused_block_id;
+    const id = rex(
+      "block",
+      "ls",
+      "-s",
+      session,
+      "--quiet",
+      "--short=false",
+    ).trim();
+    return /^block:[a-z0-9-]+$/.test(id) && id;
   });
-  await sleep(1000);
-  rex("send", "-s", session, "-b", block, "--", "uname -s; cat README.md");
-  rex("send-key", "-s", session, "-b", block, "enter");
-  await waitFor("Linux and mounted sample checkout", () => {
-    const text = rex("capture", "-b", block, "--trim");
-    return text.includes("Linux") && text.includes("# Sample API");
-  });
+  await waitFor("new Rex session", () =>
+    windows().some(
+      (window) =>
+        window.is_on_screen &&
+        window.window_title?.includes(container.configuration.id),
+    ),
+  );
+  if (variant === "shell") {
+    await sleep(1000);
+    rex("send", "-s", session, "-b", block, "--", "uname -s; cat README.md");
+    rex("send-key", "-s", session, "-b", block, "enter");
+    await waitFor("Linux and mounted sample checkout", () => {
+      const text = rex("capture", "-b", block, "--trim");
+      return text.includes("Linux") && text.includes("# Sample API");
+    });
+  } else {
+    await waitFor("Codex login screen", () =>
+      /sign in|log in|login/i.test(rex("capture", "-b", block, "--trim")),
+    );
+  }
   await sleep(2600);
   const elapsed = (Date.now() - started) / 1000;
   assert.ok(elapsed < 60, "The demo exceeded the recording time.");
@@ -355,7 +439,9 @@ try {
     "-t",
     (elapsed - 1).toFixed(2),
     "-vf",
-    "fps=30,crop=trunc(iw/2)*2:trunc(min(ih\\,iw*0.66)/2)*2:0:0,scale=1280:-2",
+    variant === "shell"
+      ? "fps=30,crop=trunc(iw/2)*2:trunc(min(ih\\,iw*0.66)/2)*2:0:0,scale=1280:-2"
+      : "fps=30,scale=1280:-2",
     "-c:v",
     "libx264",
     "-pix_fmt",
@@ -365,17 +451,31 @@ try {
     "-an",
     output,
   ]);
+  copyFileSync(
+    screenshot,
+    join(ROOT, `docs/images/rex-sandbox-${variant}.png`),
+  );
   saved = true;
   console.log(`Demo saved: ${output}`);
 } finally {
   try {
     await stop(recorder);
-    if (guest()) run(process.execPath, [CLI_ENTRY, "delete", "--name", name]);
   } finally {
-    await stop(desktop);
-    await stop(server);
-    if (locked) rmSync(lock, { recursive: true, force: true });
-    if (saved) rmSync(root, { recursive: true, force: true });
-    else console.error(`Inspect the failed capture at ${root}.`);
+    try {
+      const sandbox = guest();
+      if (sandbox)
+        run(process.execPath, [
+          CLI_ENTRY,
+          "delete",
+          "--name",
+          sandbox.configuration.id,
+        ]);
+    } finally {
+      await stop(desktop);
+      await stop(server);
+      if (locked) rmSync(lock, { recursive: true, force: true });
+      if (saved) rmSync(root, { recursive: true, force: true });
+      else console.error(`Inspect the failed capture at ${root}.`);
+    }
   }
 }

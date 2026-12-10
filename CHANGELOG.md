@@ -13,6 +13,11 @@ We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](htt
 - Added strict PR release checks and immutable publication of tested release assets.
 - Added workflow security, code complexity, duplication and prose checks.
 - Replaced the source installer with the same release archive used by CI.
+
+### Changed
+
+- Rex launches use two palettes, with optional name, checkout, and prompt changes. Agent launches use the host login by default, with an option to disable it.
+
 ### Security
 
 - Updated Chrome for Testing to `159.0.8154.59` for Linux arm64 and amd64 security fixes.

@@ -54,10 +54,10 @@ credentials in the guest.
 
 ## Authentication limitations
 
-Selecting an agent starts its CLI; it does not transfer host authentication or
-provider environment variables by default. Choose **Use existing host login**
-in either palette (off by default) or pass `--use-host-login` with
-`run --agent NAME`. Leave it off to sign in inside the sandbox instead.
+Rex agent launches use the host login by default. Select **Disable host login
+in agent** to sign in inside the sandbox. Herdr offers **Use existing host
+login** (off by default). CLI launches require `--use-host-login` with
+`run --agent NAME`. Provider environment variables are not shared by default.
 
 | Agent       | Host login reuse                                                   | Why this method                                                              | Guest credential updates          |
 | ----------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------- | --------------------------------- |
@@ -99,8 +99,8 @@ and [Claude Code authentication documentation](https://code.claude.com/docs/en/l
 
 ## Antigravity login
 
-To reuse your host Antigravity login, choose **Use existing host login**
-in either palette or pass `--use-host-login` (or `--copy-agy-auth`) when creating an
+To reuse your host Antigravity login, enable host login in either palette
+or pass `--use-host-login` (or `--copy-agy-auth`) when creating an
 `agy` sandbox.
 
 ```sh

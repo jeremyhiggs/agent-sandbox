@@ -69,8 +69,15 @@ rex = {
         local checkout = option(argv, "--mount-git=")
         return reply({
           checkout = checkout ~= "/work/stale" and checkout or false,
-          name = "sample",
-          programs = { { id = "shell", title = "Shell" }, { id = "claude", title = "Claude" } },
+          name = checkout == "/work/current" and "current-auto"
+            or checkout == "/work/other" and "other-auto"
+            or "sandbox-auto",
+          programs = {
+            { id = "shell", title = "Shell" },
+            { id = "codex", title = "Codex" },
+            { id = "claude", title = "Claude Code" },
+            { id = "opencode", title = "OpenCode" },
+          },
         })
       elseif argv[2] == "palette-checkouts" then
         return reply({
@@ -93,6 +100,9 @@ rex = {
       local step = next_step(options, "pick")
       if step.first then
         assert(options.items[1].title == step.first, "Back must appear first")
+      end
+      if step.check then
+        step.check(options.items)
       end
       if step.choice == nil then
         return nil, "cancelled"
@@ -136,33 +146,62 @@ local function mutations()
   end
   return result
 end
-local first = "Share a Git checkout with the sandbox?"
 local programs = "Launch Agent Sandbox: Program"
+local codex = "Launch Codex"
+local first = "Choose another checkout"
 local back = "__back"
 local palette_title = "Back to command palette"
-
--- Back on the first step opens the same client's local palette.
-invoke("launch", { pick(first, back, palette_title) })
+local function has_flag(argv, flag)
+  for _, value in ipairs(argv) do
+    if value == flag then
+      return true
+    end
+  end
+  return false
+end
+local function check(items, id, field, value)
+  for _, item in ipairs(items) do
+    if item.id == id then
+      assert(item[field] == value, id .. " " .. field)
+      return
+    end
+  end
+  error("Missing item " .. id)
+end
+local function state_step(title, choice, verify)
+  local step = pick(title, choice)
+  step.check = verify
+  return step
+end
+local function launch_args()
+  assert(#mutations() == 1 and #queued == 1)
+  return mutations()[1]
+end
+-- Back opens the same client's local palette. A remote context does not expose its checkout.
+invoke("launch", { pick(programs, back, palette_title) })
 assert(#children == 1 and #mutations() == 0)
 remote_context = true
 invoke(
   "launch",
-  { pick(first, back, palette_title) },
+  { pick(programs, back, palette_title) },
   { server = "remote", client_id = client.client_id, origin = client.origin }
 )
 assert(#children == 1 and #mutations() == 0)
 assert(option(calls[1], "--mount-git=") == nil)
 remote_context = false
 
--- Refresh keeps the same checkout search root.
+-- Refresh keeps the search root, then Back returns to the launch options.
 invoke("launch", {
-  pick(first, "load", palette_title),
+  pick(programs, "shell", palette_title),
+  pick("Launch Shell", "checkout", "Back"),
+  pick(first, "load", "Back"),
   pick("Choose project", "refresh", "Back"),
   pick("Choose project", "root", "Back"),
   input("Search folder on the Rex host", "/work"),
   pick("Choose project", "refresh", "Back"),
   pick("Choose project", back, "Back"),
-  pick(first, back, palette_title),
+  pick(first, back, "Back"),
+  pick("Launch Shell", nil, "Back"),
 })
 assert(calls[2][2] == "palette-checkouts" and calls[2][4] == nil)
 assert(calls[3][4] == "--refresh" and calls[3][5] == nil)
@@ -170,45 +209,180 @@ assert(calls[4][4] == "--project-root=/work")
 assert(calls[5][4] == "--project-root=/work" and calls[5][5] == "--refresh")
 assert(#mutations() == 0)
 
--- Back from confirmation preserves prior text. Changing a login choice clears
--- that choice's credential path. Selecting the confirmed row is the only mutation.
+-- Stale checkout selection never launches a sandbox.
 invoke("launch", {
-  pick(first, "current", palette_title),
-  pick(programs, "claude", "Back"),
-  input("Sandbox name", "my-sandbox"),
-  pick("Agent login", "share", "Back"),
-  input("Private Claude setup-token file", "/fixture/token"),
-  input("Initial prompt (optional)", "task"),
-  pick("Confirm sandbox launch", back, "Back"),
-  input("Initial prompt (optional)", nil, "task"),
-  input("Private Claude setup-token file", nil, "/fixture/token"),
-  pick("Agent login", back, "Back"),
-  input("Sandbox name", nil, "my-sandbox"),
-  pick(programs, back, "Back"),
-  pick(first, "current", palette_title),
-  pick(programs, "claude", "Back"),
-  input("Sandbox name", "my-sandbox", "my-sandbox"),
-  pick("Agent login", "private", "Back"),
-  input("Initial prompt (optional)", "task", "task"),
-  pick("Confirm sandbox launch", "launch", "Back"),
-  pick("Created sandbox my-sandbox", "done", palette_title),
-})
-local changes = mutations()
-assert(#changes == 1 and #queued == 1)
-assert(
-  table.concat(changes[1], " ")
-    == "/fixture/agent-sandbox run --rex --json --name=my-sandbox --mount-git=/work/current --agent=claude --prompt=task"
-)
-
--- Keep a stale path in the picker so the user can refresh the list.
-invoke("launch", {
-  pick(first, "load", palette_title),
+  pick(programs, "shell", palette_title),
+  pick("Launch Shell", "checkout", "Back"),
+  pick(first, "load", "Back"),
   pick("Choose project", "/work/stale", "Back"),
   pick("Checkout unavailable — choose another or refresh", "refresh", "Back"),
   pick("Choose project", back, "Back"),
-  pick(first, nil, palette_title),
+  pick(first, back, "Back"),
+  pick("Launch Shell", nil, "Back"),
 })
 assert(#mutations() == 0)
+
+-- Two choices launch an agent with host login, without sharing a checkout.
+invoke("launch", {
+  pick(programs, "codex", "Back to command palette"),
+  state_step(codex, "private", function(items)
+    assert(items[1].title == "Back")
+    check(items, "private", "detail", "Using host login")
+    check(items, "login", "title", "Disable host login in agent")
+  end),
+})
+local argv = launch_args()
+assert(has_flag(argv, "--use-host-login") and not option(argv, "--mount-git="))
+-- Save changes, return to the menu, and choose the shared project.
+invoke("launch", {
+  pick(programs, "codex"),
+  pick(codex, "name"),
+  input("Sandbox name", "sample-review", "current-auto"),
+  state_step(codex, "prompt", function(items)
+    check(items, "name", "subtitle", "sample-review")
+  end),
+  input("Initial prompt (optional)", "Review code"),
+  pick(codex, "checkout"),
+  pick(first, "load"),
+  pick("Choose project", "/work/other"),
+  state_step(codex, "login", function(items)
+    check(items, "name", "subtitle", "sample-review")
+    check(items, "prompt", "subtitle", "Review code")
+    check(items, "selected", "title", "Launch with selected checkout")
+  end),
+  state_step(codex, "selected", function(items)
+    check(items, "login", "title", "Enable host login in agent")
+  end),
+})
+argv = launch_args()
+assert(
+  option(argv, "--name=") == "sample-review"
+    and option(argv, "--prompt=") == "Review code"
+    and option(argv, "--mount-git=") == "/work/other"
+    and not has_flag(argv, "--use-host-login")
+)
+-- Claude needs an explicit login file; cancellation returns to launch and does nothing.
+invoke("launch", {
+  pick(programs, "claude"),
+  pick("Launch Claude Code", "private"),
+  input("Claude setup-token file", nil),
+  pick("Launch Claude Code", nil),
+})
+assert(#mutations() == 0 and #queued == 0)
+invoke("launch", {
+  pick(programs, "claude"),
+  pick("Launch Claude Code", "private"),
+  input("Claude setup-token file", "/fixture/token"),
+})
+argv = launch_args()
+assert(has_flag(argv, "--use-host-login") and option(argv, "--login-file=") == "/fixture/token")
+-- Back from an agent to Shell must clear host login.
+invoke(
+  "launch",
+  { pick(programs, "codex"), pick(codex, "__back"), pick(programs, "shell"), pick("Launch Shell", "current") }
+)
+argv = launch_args()
+assert(
+  not has_flag(argv, "--use-host-login")
+    and not option(argv, "--agent=")
+    and option(argv, "--mount-git=") == "/work/current"
+)
+
+-- Enabling host login again must not reuse a file cleared on disable.
+invoke("launch", {
+  pick(programs, "claude"),
+  pick("Launch Claude Code", "login_file"),
+  input("Claude setup-token file", "/fixture/old"),
+  pick("Launch Claude Code", "login"),
+  pick("Launch Claude Code", "login"),
+  pick("Launch Claude Code", "private"),
+  input("Claude setup-token file", "/fixture/new"),
+})
+argv = launch_args()
+assert(option(argv, "--login-file=") == "/fixture/new")
+
+-- Changing agents discards the old credential file.
+invoke("launch", {
+  pick(programs, "claude"),
+  pick("Launch Claude Code", "login_file"),
+  input("Claude setup-token file", "/fixture/old"),
+  pick("Launch Claude Code", back),
+  pick(programs, "opencode"),
+  pick("Launch OpenCode", "current"),
+  input("OpenCode credential export file", "/fixture/export"),
+})
+argv = launch_args()
+assert(option(argv, "--agent=") == "opencode" and option(argv, "--login-file=") == "/fixture/export")
+
+-- Use the name for the launch target unless the user enters a name.
+for _, scenario in ipairs({
+  { id = "current", name = "current-auto", checkout = "/work/current" },
+  { id = "selected", name = "other-auto", checkout = "/work/other" },
+  { id = "private", name = "current-auto" },
+}) do
+  invoke("launch", {
+    pick(programs, "shell"),
+    pick("Launch Shell", "checkout"),
+    pick(first, "load"),
+    pick("Choose project", "/work/other"),
+    pick("Launch Shell", scenario.id),
+  })
+  argv = launch_args()
+  assert(option(argv, "--name=") == scenario.name and option(argv, "--mount-git=") == scenario.checkout)
+end
+
+-- Clear the chosen checkout without losing the current one.
+invoke("launch", {
+  pick(programs, "shell"),
+  pick("Launch Shell", "checkout"),
+  pick(first, "load"),
+  pick("Choose project", "/work/other"),
+  pick("Launch Shell", "checkout"),
+  pick("Choose project", "clear"),
+  state_step("Launch Shell", "current", function(items)
+    for _, item in ipairs(items) do
+      assert(item.id ~= "selected")
+    end
+  end),
+})
+argv = launch_args()
+assert(option(argv, "--name=") == "current-auto" and option(argv, "--mount-git=") == "/work/current")
+
+-- A blank prompt clears the prior text and stays out of launch arguments.
+invoke("launch", {
+  pick(programs, "codex"),
+  pick(codex, "prompt"),
+  input("Initial prompt (optional)", "Review code"),
+  pick(codex, "prompt"),
+  input("Initial prompt (optional)", "  ", "Review code"),
+  state_step(codex, "private", function(items)
+    check(items, "prompt", "subtitle", "None")
+  end),
+})
+argv = launch_args()
+assert(option(argv, "--prompt=") == nil)
+
+-- Without a client, cancel without a Back row.
+local no_client_step = state_step(programs, nil, function(items)
+  for _, item in ipairs(items) do
+    assert(item.id ~= back)
+  end
+end)
+invoke("launch", { no_client_step }, { session_id = client.session_id, block_id = client.block_id })
+assert(#mutations() == 0 and #children == 0)
+
+-- Clear a saved login file, then require a new one to launch.
+invoke("launch", {
+  pick(programs, "claude"),
+  pick("Launch Claude Code", "login_file"),
+  input("Claude setup-token file", "/fixture/old"),
+  pick("Launch Claude Code", "login_file"),
+  input("Claude setup-token file", "  ", "/fixture/old"),
+  pick("Launch Claude Code", "private"),
+  input("Claude setup-token file", "/fixture/new"),
+})
+argv = launch_args()
+assert(option(argv, "--login-file=") == "/fixture/new")
 
 -- Stopping a sandbox named 'back' must not collide with the navigation row.
 invoke("stop", {

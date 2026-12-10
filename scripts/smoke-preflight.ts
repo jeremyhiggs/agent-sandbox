@@ -8,7 +8,7 @@ export function requireSmokeHost(): void {
   executable("git");
 }
 
-export function requireSmokeImage(): void {
+export function requireSmokeImage(profile = "base"): void {
   let container: string;
   try {
     container = executable("container");
@@ -18,8 +18,8 @@ export function requireSmokeImage(): void {
     });
   }
   ensureContainerService(container);
-  if (!hasLocalImage(container, defaultImage("base")))
+  if (!hasLocalImage(container, defaultImage(profile)))
     throw new Error(
-      "The current default base image is missing. Run `mise run build`.",
+      `The current default ${profile} image is missing. Run \`mise run build\`.`,
     );
 }

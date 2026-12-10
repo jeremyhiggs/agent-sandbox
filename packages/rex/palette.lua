@@ -181,7 +181,7 @@ return function(launcher, rex_cli)
     error("Enter an absolute folder path or a path beginning with ~/.", 0)
   end
 
-  local function choose_checkout(ctx, context, state, env)
+  local function choose_checkout(context, state, env)
     local current = type(context.checkout) == "string" and context.checkout or nil
     local checkout_error
     local function load_projects(refresh)
@@ -197,19 +197,15 @@ return function(launcher, rex_cli)
 
     while true do
       local items = {}
-      if current then
-        items[#items + 1] = { id = "current", title = "Use current checkout", subtitle = current }
-      end
-      if state.selected and type(state.selected.checkout) == "string" and state.selected.checkout ~= current then
-        items[#items + 1] = { id = "selected", title = "Use selected checkout", subtitle = state.selected.checkout }
+      if state.selected then
+        items[#items + 1] = { id = "clear", title = "Clear selected checkout" }
       end
       items[#items + 1] = { id = "path", title = "Enter checkout path…" }
       if state.listing then
         items[#items + 1] = { id = "root", title = "Change search folder…", subtitle = state.listing.root }
         items[#items + 1] = { id = "refresh", title = "Refresh projects" }
         for _, checkout in ipairs(state.listing.checkouts) do
-          -- Save rows for Back and launch without a checkout. Users can type a path
-          -- for projects beyond the 2,000-row limit in Rex.
+          -- Save a row for Back. Type a path for projects beyond the 2,000-row limit.
           if #items >= 1998 then
             break
           end
@@ -220,12 +216,10 @@ return function(launcher, rex_cli)
       else
         items[#items + 1] = { id = "load", title = "Load projects…" }
       end
-      items[#items + 1] = { id = "private", title = "Without a checkout" }
-      local back_title = state.listing and "Back" or (ctx.client_id and "Back to command palette" or nil)
       local choice = pick(
-        checkout_error or (state.listing and "Choose project" or "Share a Git checkout with the sandbox?"),
+        checkout_error or (state.listing and "Choose project" or "Choose another checkout"),
         items,
-        back_title,
+        "Back",
         state.listing and "Filter projects" or nil
       )
       checkout_error = nil
@@ -235,13 +229,10 @@ return function(launcher, rex_cli)
         if state.listing then
           state.listing = nil
         else
-          back_to_palette(ctx, env)
           return nil
         end
-      elseif choice == "current" then
-        return context
-      elseif choice == "private" then
-        return current and launch_context(nil, env) or context
+      elseif choice == "clear" then
+        return false
       elseif choice == "load" then
         load_projects(false)
       elseif choice == "refresh" then
@@ -261,18 +252,13 @@ return function(launcher, rex_cli)
             "Share checkout",
             type(previous) == "string" and previous or nil
           )
-        elseif choice == "selected" then
-          path = state.selected.checkout
         end
         if path then
           local selected = launch_context(path, env)
           if type(selected.checkout) ~= "string" or (choice ~= "path" and selected.checkout ~= path) then
             checkout_error = "Checkout unavailable — choose another or refresh"
-            if choice == "selected" then
-              state.selected = nil
-            end
           else
-            return selected
+            return selected.checkout ~= current and selected or false
           end
         end
       end
@@ -282,126 +268,158 @@ return function(launcher, rex_cli)
   register("launch", "Launch", "Launch a local sandbox in a new Rex session.", function(ctx, server, env)
     local initial = launch_context(not ctx.server and focused_directory(ctx, server) or nil, env)
     local state = {}
-    local context, program, name, login, login_file, prompt
-    local step = "checkout"
+    local current = type(initial.checkout) == "string" and initial or nil
+    local program, program_title, custom_name, login, login_file, prompt, previous_program
+    local function name_for(context)
+      return custom_name or (context or initial).name
+    end
+    local function needs_login_file()
+      return program == "claude" or program == "opencode"
+    end
+    local function choose_login_file(confirm)
+      local title = program == "claude" and "Claude setup-token file" or "OpenCode credential export file"
+      local path = answer(
+        rex.ui.input({ title = title, placeholder = "Absolute file path", value = login_file, confirm = confirm })
+      )
+      if path == nil then
+        return false
+      end
+      login_file = path:match("%S") and path:match("^%s*(.-)%s*$") or nil
+      return login_file ~= nil
+    end
+    local function launch(context)
+      local name = name_for(context)
+      local argv = { launcher, "run", "--rex", "--json", "--name=" .. name }
+      if context then
+        argv[#argv + 1] = "--mount-git=" .. context.checkout
+      end
+      if program ~= "shell" then
+        argv[#argv + 1] = "--agent=" .. program
+        if login == "share" then
+          argv[#argv + 1] = "--use-host-login"
+          if login_file then
+            argv[#argv + 1] = "--login-file=" .. login_file
+          end
+        end
+        if prompt then
+          argv[#argv + 1] = "--prompt=" .. prompt
+        end
+      end
+      local result = request(argv, env, 300)
+      if ctx.client_id and result.rex_session then
+        rex.client.queue("session.select", { session_id = result.rex_session })
+      end
+      return result
+    end
     while true do
-      if step == "checkout" then
-        local selected = choose_checkout(ctx, initial, state, env)
-        if not selected then
+      if not program then
+        local items = {}
+        for _, item in ipairs(initial.programs) do
+          items[#items + 1] = { id = item.id, title = item.title }
+        end
+        program = pick("Launch Agent Sandbox: Program", items, ctx.client_id and "Back to command palette" or nil)
+        if not program then
           return
         end
-        if context and context.checkout ~= selected.checkout and name == context.name then
-          name = nil
+        if program == back then
+          back_to_palette(ctx, env)
+          return
         end
-        -- Preserve the generated name when the selected checkout didn't change.
-        if not context or context.checkout ~= selected.checkout then
-          context = selected
+        if program ~= previous_program then
+          login, login_file = program ~= "shell" and "share" or nil, nil
+          previous_program = program
         end
-        state.selected = context
-        step = "program"
-      elseif step == "program" then
-        local items = {}
-        for _, item in ipairs(context.programs) do
+        for _, item in ipairs(initial.programs) do
+          if item.id == program then
+            program_title = item.title
+            break
+          end
+        end
+      end
+      local auth = program ~= "shell" and login == "share" and "Using host login" or nil
+      local items = {
+        {
+          id = "private",
+          title = "Launch without checkout",
+          subtitle = name_for(initial),
+          detail = auth,
+        },
+      }
+      local function checkout_row(id, title, checkout)
+        if checkout then
           items[#items + 1] = {
-            id = item.id,
-            title = item.title,
-            detail = item.id == program and "Selected" or nil,
+            id = id,
+            title = title,
+            subtitle = "Read/write: "
+              .. (checkout.checkout:match("([^/]+)$") or checkout.checkout)
+              .. " — "
+              .. checkout.checkout,
+            detail = auth,
           }
         end
-        local selected = pick("Launch Agent Sandbox: Program", items, "Back")
-        if not selected then
-          return
-        elseif selected == back then
-          step = "checkout"
-        else
-          if selected ~= program then
-            login, login_file = nil, nil
-          end
-          program = selected
-          step = "name"
+      end
+      checkout_row("current", "Launch with current checkout", current)
+      checkout_row("selected", "Launch with selected checkout", state.selected)
+      items[#items + 1] =
+        { id = "checkout", title = "Choose another checkout…", subtitle = state.selected and state.selected.checkout }
+      items[#items + 1] = {
+        id = "name",
+        title = "Sandbox name…",
+        subtitle = custom_name or (state.selected and "Automatic: based on checkout" or initial.name),
+      }
+      if program ~= "shell" then
+        items[#items + 1] = {
+          id = "login",
+          title = login == "share" and "Disable host login in agent" or "Enable host login in agent",
+          subtitle = login == "share" and "Sign in inside sandbox instead" or "Use existing host login",
+        }
+        if login == "share" and needs_login_file() then
+          items[#items + 1] = {
+            id = "login_file",
+            title = "Choose host login file…",
+            subtitle = login_file and "File selected" or "Required before launch",
+          }
         end
-      elseif step == "name" then
-        local value = answer(
-          rex.ui.input({ title = "Sandbox name", placeholder = context.name, value = name, confirm = "Continue" })
-        )
-        if value == nil then
-          step = "program"
-        else
-          name = value:match("^%s*(.-)%s*$")
-          if name == "" then
-            name = context.name
-          end
-          step = program == "shell" and "confirm" or "login"
+        items[#items + 1] = {
+          id = "prompt",
+          title = "Initial prompt…",
+          subtitle = prompt or "None",
+        }
+      end
+      local choice = pick("Launch " .. program_title, items, "Back")
+      if not choice then
+        return
+      end
+      if choice == back then
+        program = nil
+      elseif choice == "private" or choice == "current" or choice == "selected" then
+        if login ~= "share" or not needs_login_file() or login_file or choose_login_file("Launch") then
+          return launch(choice == "current" and current or choice == "selected" and state.selected or nil)
         end
-      elseif step == "login" then
-        local choice = pick("Agent login", {
-          { id = "private", title = "Sign in inside sandbox", detail = login == "private" and "Selected" or nil },
-          { id = "share", title = "Use existing host login", detail = login == "share" and "Selected" or nil },
-        }, "Back")
-        if choice == nil then
-          return
-        elseif choice == back then
-          step = "name"
-        else
-          if choice ~= login then
-            login_file = nil
-          end
-          login = choice
-          step = login == "share" and (program == "claude" or program == "opencode") and "login_file" or "prompt"
+      elseif choice == "checkout" then
+        local context = choose_checkout(initial, state, env)
+        if context ~= nil then
+          state.selected = context or nil
         end
-      elseif step == "login_file" then
-        local title = program == "claude" and "Private Claude setup-token file"
-          or "Private OpenCode credential export file"
-        local path = answer(
-          rex.ui.input({ title = title, placeholder = "Absolute file path", value = login_file, confirm = "Continue" })
-        )
-        if path == nil then
-          step = "login"
-        else
-          login_file = path:match("^%s*(.-)%s*$")
-          step = "prompt"
-        end
-      elseif step == "prompt" then
+      elseif choice == "name" then
         local value =
-          answer(rex.ui.input({ title = "Initial prompt (optional)", value = prompt, confirm = "Continue" }))
-        if value == nil then
-          step = login == "share" and (program == "claude" or program == "opencode") and "login_file" or "login"
-        else
-          prompt = value
-          step = "confirm"
+          answer(rex.ui.input({ title = "Sandbox name", value = name_for(state.selected), confirm = "Save" }))
+        if value then
+          local trimmed = value:match("^%s*(.-)%s*$")
+          custom_name = trimmed ~= "" and trimmed or nil
         end
-      elseif step == "confirm" then
-        local checkout = type(context.checkout) == "string" and context.checkout or nil
-        local confirmed = pick("Confirm sandbox launch", {
-          {
-            id = "launch",
-            title = "Launch " .. name,
-            subtitle = program,
-            detail = checkout and "Share read/write: " .. checkout or "No shared checkout",
-          },
-        }, "Back")
-        if confirmed == back then
-          step = program == "shell" and "name" or "prompt"
-        elseif confirmed ~= "launch" then
-          return
+      elseif choice == "login" then
+        if login == "share" then
+          login, login_file = nil, nil
         else
-          local argv = { launcher, "run", "--rex", "--json", "--name=" .. name }
-          if checkout then
-            argv[#argv + 1] = "--mount-git=" .. checkout
-          end
-          if program ~= "shell" then
-            argv[#argv + 1] = "--agent=" .. program
-            if login == "share" then
-              argv[#argv + 1] = "--use-host-login"
-              if login_file then
-                argv[#argv + 1] = "--login-file=" .. login_file
-              end
-            end
-            if prompt and prompt:match("%S") then
-              argv[#argv + 1] = "--prompt=" .. prompt
-            end
-          end
-          return complete(ctx, request(argv, env, 300), "Created sandbox " .. name, env)
+          login = "share"
+        end
+      elseif choice == "login_file" then
+        choose_login_file("Save")
+      elseif choice == "prompt" then
+        local value = answer(rex.ui.input({ title = "Initial prompt (optional)", value = prompt, confirm = "Save" }))
+        if value then
+          prompt = value:match("%S") and value or nil
         end
       end
     end
