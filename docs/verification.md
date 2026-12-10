@@ -183,6 +183,12 @@ captures the selected window and its popovers under
 `.artifacts/screenshots/rex/`. Use English in both apps for the named UI
 checkpoints.
 
+To record the Rex launch demo, build the base image and install Peekaboo and
+FFmpeg. Grant capture permissions to the Peekaboo Bridge and Screen Recording
+to the terminal. Run `mise run demo:rex` and leave the demo window in front.
+The task uses a separate Rex app, server and checkout. It saves
+`docs/images/rex-sandbox-demo.mp4` and deletes the demo sandbox.
+
 ## Codex lifecycle
 
 `mise run test:codex:live` uses real subscription requests and is opt-in, outside

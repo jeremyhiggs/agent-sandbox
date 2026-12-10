@@ -54,6 +54,8 @@ whether to share a checkout. Use **Start Agent Sandbox…** and **Stop Agent San
 to manage existing sandboxes. See the [palette guide](docs/usage.md#command-palettes).
 For CLI launches, choose either `--rex` or `--herdr`.
 
+[Watch a sandbox launch in Rex (video)](docs/images/rex-sandbox-demo.mp4).
+
 ## Choose what to share
 
 | Option                          | Host access                                   |

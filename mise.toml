@@ -240,6 +240,10 @@ run = "node packages/herdr/screenshots.ts"
 description = "Capture the checkout picker and lifecycle confirmations in a Rex test window"
 run = "node packages/rex/screenshots.ts"
 
+[tasks."demo:rex"]
+description = "Record a sandbox launch in a disposable Rex server and window"
+run = "node packages/rex/demo.ts"
+
 [tasks."test:codex:live"]
 description = "Live Codex lifecycle: subscription login, shared skills, worktree, reports, commit, shell, restart and cleanup"
 alias = "smoke:codex"
