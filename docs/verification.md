@@ -10,6 +10,7 @@ describe current test coverage, not a record of a fresh passing run. Follow
 - [Local integration smoke tests](#local-integration-smoke-tests)
 - [Palette screenshots](#palette-screenshots)
 - [Codex lifecycle](#codex-lifecycle)
+- [Development cleanup](#development-cleanup)
 - [Reports and limits](#reports-and-scan-coverage)
 - [CI coverage](#ci-coverage)
 - [Releases](#releases)
@@ -209,6 +210,24 @@ stops and retains the sandbox. Inspect both before manual deletion.
 See [worker handoff](herdr.md#worker-handoff) for the durable reporting pattern.
 
 We have not tested Claude Code or OpenCode with real model requests or login refresh. Offline checks use the pinned CLIs. They show that Claude Code reads a fake token and OpenCode imports fake credentials. They test guest state but do not prove real access or renewal.
+
+## Development cleanup
+
+Run cleanup after the last development check:
+
+```sh
+mise run cleanup -- --dry-run
+mise run cleanup
+```
+
+The task removes test sandboxes with this checkout's label and build files.
+It clears unused Agent Sandbox build cache entries. It keeps user sandboxes,
+audit reports, saved Codex handoffs and other cache entries. It does not stop
+the shared builders or clear shared caches.
+
+Add `--image TAG` for each unused versioned image tag you created. The task
+keeps images that other containers use. Delete personal sandboxes with the
+normal `agent-sandbox delete` command.
 
 ## Reports and scan coverage
 

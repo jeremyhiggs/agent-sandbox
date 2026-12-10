@@ -298,6 +298,40 @@ test("default image identity tracks common and profile-specific build inputs, no
     assert.notEqual(tag("codex"), changedCodex);
   }));
 
+test("only development tasks mark sandboxes for checkout cleanup", () =>
+  fixture((root, env) => {
+    const args = [
+      "run",
+      "--name",
+      "json-test",
+      "--home",
+      root,
+      "--detach",
+      "--json",
+    ];
+    const ordinary = { ...env };
+    delete ordinary.AGENT_SANDBOX_DEV_ROOT;
+    assert.equal(invoke(args, ordinary).status, 0);
+    const marked = invoke(args, { ...env, AGENT_SANDBOX_DEV_ROOT: root });
+    assert.equal(marked.status, 0, marked.stderr);
+    const runs = readFileSync(env.JSON_TEST_LOG!, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[])
+      .filter((call) => call[0] === "run");
+    assert.equal(runs.length, 2);
+    assert.ok(
+      !runs[0].some((arg) =>
+        arg.startsWith("dev.agent-container.development-root="),
+      ),
+    );
+    assert.ok(
+      runs[1].includes(
+        `dev.agent-container.development-root=${realpathSync(root)}`,
+      ),
+    );
+  }));
+
 test("run does not build or launch after an image inspection error", () =>
   fixture((root, env) => {
     const result = invoke(

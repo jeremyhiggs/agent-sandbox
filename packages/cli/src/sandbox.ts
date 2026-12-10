@@ -69,6 +69,7 @@ export { ROOT } from "./paths.ts";
 export const CODEX_SQLITE_HOME = "/var/lib/agent-sandbox/codex";
 const CODEX_AUTH_FILE = "auth.json";
 const LABEL = "dev.agent-container.managed";
+export const DEV_FIXTURE_LABEL = "dev.agent-container.development-root";
 const LEGACY_LABEL = "dev.codex-sandbox.managed";
 const REX_SESSION_LABEL = "dev.agent-container.rex-session";
 const REX_SERVER_LABEL = "dev.agent-container.rex-server";
@@ -633,6 +634,9 @@ export function createSandbox(options: Options): string {
     [HERDR_LABEL]: String(options.herdr),
     [CHECKOUT_LABEL]: workdir,
   };
+  const developmentRoot = process.env.AGENT_SANDBOX_DEV_ROOT;
+  if (developmentRoot)
+    labels[DEV_FIXTURE_LABEL] = realpathSync(developmentRoot);
   if (nested) labels[NESTED_LABEL] = "true";
   const args = [
     "run",

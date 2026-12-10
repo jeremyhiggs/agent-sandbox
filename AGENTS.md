@@ -25,6 +25,12 @@ Run focused tests while developing, but do not substitute them for the final
 only assert documentation wording or other mechanical edits.
 Biome rejects unused imports and variables, redundant catch-and-rethrow blocks, and self-comparisons. Test rules reject focused or skipped tests. Check what each test asserts. Lint cannot catch every tautology, duplicate case or fake mock. Set the expected result without using the code under test. Test each rule on its own.
 
+Run `mise run cleanup` when asked to clean up. First finish all checks.
+Use `mise run cleanup -- --dry-run` to see what it would remove.
+
+Pass `--image TAG` only for tags you built and no longer need. Keep release
+files until release checks end. Keep user sandboxes, reports and shared caches.
+
 ## Code and prose checks
 
 - Use `mise run fmt` and `mise run lint`. Keep CI declarative. Move run steps
