@@ -96,9 +96,9 @@ The test removes its own fixtures and containers.
 
 After building the base image, `mise run test:nested` verifies a rootless
 Podman build, a standalone container and a two-service Compose stack in a
-disposable Apple guest. It builds from a shared linked worktree and tests inner
+disposable sandbox. It builds from a shared linked worktree and tests inner
 read/write and read-only bind mounts alongside synthetic Codex auth and skills
-mounts. It also tests HTTP from the guest and macOS loopback, DNS between Compose
+mounts. It also tests HTTP from the guest and host loopback, DNS between Compose
 services, and that an image can run again after a guest restart.
 
 On macOS, the launcher checks use images from the Apple Container store.
@@ -139,12 +139,8 @@ working provider login, subscription access or token refresh. Apple's VM still s
 
 ## Local integration smoke tests
 
-Run `mise run test:smoke` to test the CLI with the local engine. Linux runs
-the rootless Podman suite. On Apple silicon the CLI, Herdr and Rex tests
-run in order. The Mac suite needs Git, Apple Container and local images. Build them from the revision you are testing with `mise run build`.
-The focused Herdr and Rex checks need only the matching `base` image. They start the
-Apple Container service if needed and check prerequisites before creating a
-sandbox.
+Run `mise run test:smoke` to test the CLI with the local engine. Both platforms run the CLI, Herdr and Rex tests in order. On Linux, put `hc` and `rex` on `PATH`. The Herdr test checks Core registration, terminal launch, stop, restart and removal without a desktop app. The Mac suite needs Git, Apple Container and local images. Build them from the revision you are testing with `mise run build`.
+The focused Herdr and Rex checks need only the matching `base` image. On macOS, they start Apple Container if needed.
 
 ### Herdr app
 

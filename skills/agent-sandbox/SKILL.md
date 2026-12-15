@@ -21,9 +21,9 @@ mise use -g github:jeremyhiggs/agent-sandbox@VERSION
 mise x -- agent-sandbox --version
 ```
 
-On macOS, run `agent-sandbox register rex` or `agent-sandbox register herdr`
+Run `agent-sandbox register rex` or `agent-sandbox register herdr`
 for the app the user chose. Repeat the command after you switch versions.
-On Linux, use hc in the guest to run shells.
+Without a host integration, hc runs shells in the guest.
 
 Check `agent-sandbox status` first. Use `shell` to open a running sandbox
 or `start` to restart one. When you create a sandbox, choose its image,
@@ -41,7 +41,7 @@ Use `--agent codex|claude|opencode|agy` to select an agent. Omit `--agent` for
 Bash. `--prompt` requires an agent. `--exec` consumes all remaining arguments
 literally; use a shell for shell syntax.
 
-On macOS, choose at most one host integration at creation:
+Choose at most one host integration at creation:
 
 - With **Herdr**, launch directly from the supervising host hc terminal. Use
   `--herdr --detach` when the guest should run independently. Use
@@ -128,7 +128,7 @@ Verify receipt and the parent route before starting expensive work. Run host com
 Use focused tests and an explicit resource budget. Do not automatically expand
 the test scope or resource allocation after an OOM. Keep temporary tools and
 reports outside the source checkout. Use `--publish` when the host needs
-loopback access to a guest port. Nested containers are a macOS feature.
+loopback access to a guest port. Both platforms enable nested containers by default. Use `--no-nested-containers` to skip setup.
 
 Before deletion, verify the worker's report, changed files, commits and tests.
 Save the handoff outside the sandbox. Export guest-local work before teardown.

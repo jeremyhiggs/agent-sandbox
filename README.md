@@ -20,7 +20,7 @@ mise x -- agent-sandbox --version
 
 Activate Mise in your shell or add its shims to `PATH`.
 
-On macOS, run the command for each app you use to register its palette.
+Run the command for each app you use to register its palette.
 
 ```sh
 mise x -- agent-sandbox register rex
@@ -28,7 +28,7 @@ mise x -- agent-sandbox register herdr
 ```
 
 To switch versions, run `mise use -g` with the version you want.
-On macOS, register each app again.
+Register each app again.
 
 You can also [install or build by hand](docs/usage.md#installation).
 
@@ -52,7 +52,7 @@ Use `--agent claude`, `--agent opencode` or `--agent agy` for other agents.
 Omit `--agent` to open Bash. If the image is missing, the first launch builds it.
 Each sandbox defaults to 4 CPUs and 4 GB RAM. Choose resources and mounts at creation.
 
-On macOS, open **Launch Agent Sandbox…** in Rex or Herdr. Choose an agent
+Open **Launch Agent Sandbox…** in Rex or Herdr. Choose an agent
 and decide whether to share a checkout. Rex uses your host login by default.
 Select **Disable host login in agent** to sign in inside the sandbox.
 

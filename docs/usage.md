@@ -23,7 +23,7 @@ mise x -- agent-sandbox --version
 ```
 
 Activate Mise or add its shims to `PATH`. To switch versions, run
-`mise use -g` with the version you want. Register your palettes again on macOS.
+`mise use -g` with the version you want. Register your palettes again.
 
 Mise keeps the CLI and its image assets together. The CLI includes Node.js.
 It runs container tools with the release’s locked Mise config and keeps
@@ -70,7 +70,7 @@ steps for your host. Use `mise run test:package` to check the archive.
 Install Git, Mise 2026.11.12 or later, and Podman on the host.
 Use a regular account with subordinate UID and GID ranges in `/etc/subuid`
 and `/etc/subgid`. The host needs rootless networking and cgroup v2
-resource controls.
+resource controls. For nested containers, allow access to `/dev/net/tun` and allocate at least 65,536 subordinate IDs of each kind. Check that your SELinux policy allows access to the device. If you cannot meet these requirements, use `--no-nested-containers`.
 
 Check that Podman runs as your user.
 
@@ -84,8 +84,7 @@ Keep the build files with the executable. The CLI caches builds in
 `$XDG_CACHE_HOME/agent-sandbox/build` or `~/.cache/agent-sandbox/build`.
 
 The CLI always uses local Podman, even if you set a remote connection.
-On Linux, hc runs terminals in the guest. See [how to share a file-backed login](sharing.md).
-Rex, Herdr and nested containers require macOS.
+By default, hc runs terminals in the guest. See [how to share a file-backed login](sharing.md).
 
 **Check mount access before launch.** Podman maps guest UID and GID 1000
 to your host UID and primary GID. The guest does not inherit your other
@@ -158,7 +157,7 @@ The command checks the config. If Rex runs, it reloads Rex.
 
 ### Configure Herdr
 
-Register the Herdr palette. Sandboxes run locally, even from a remote space.
+Put `hc` on `PATH` to use `--herdr --detach` with Herdr Core. The palette and space picker also need `herdr-app`. Sandboxes run on the local host, even from a remote space.
 
 ```sh
 mise x -- agent-sandbox register herdr
@@ -211,11 +210,12 @@ On the host, open `http://127.0.0.1:8080`. The host binds the port to loopback o
 
 ### Nested containers
 
-On macOS, the launcher sets up nested containers in the guest. The base image
+New sandboxes support nested containers on both platforms. The base image
 includes Podman, Podman Compose and pasta. New sandboxes run as
-UID 1000 by default, with access to the guest's TUN device. For nested namespaces, the launcher relaxes Apple Container's default `/proc` and `/sys` path rules.
-Host mounts are opt-in and keep their configured read/write access. Podman
-runs inside the Apple Linux VM and uses the guest's own image store.
+UID 1000 by default, with access to the guest's TUN device. Podman stores images in the guest. Host mounts keep the access you chose.
+
+- On macOS, Apple Container relaxes its `/proc` and `/sys` rules inside the VM.
+- On Linux, the sandbox shares the host kernel. The launcher unmasks `/proc/*` and passes the TUN device to the guest. It keeps SELinux and seccomp policies in place. Inner containers share the sandbox hostname and use VFS storage. Images that need a UID or GID above 64536 may fail to unpack.
 
 ```sh
 agent-sandbox run --name nested --agent codex --mount-git --publish 8080:8080
@@ -226,15 +226,12 @@ from the checkout. For a service listening on port 80 in an inner container,
 use `podman run -p 8080:80 IMAGE` or the Compose port mapping `"8080:80"`.
 Codex and other guest processes can then reach `http://127.0.0.1:8080`.
 The optional `--publish 8080:8080` on the outer sandbox also forwards that
-guest port to `http://127.0.0.1:8080` on the Mac. For host access, let Podman
+guest port to `http://127.0.0.1:8080` on the host. For host access, let Podman
 bind the published guest port on the guest network interface. A mapping such
 as `127.0.0.1:8080:80` limits access to the guest itself. Use guest ports
 above 1023.
 
-The outer CPU and memory allocations apply to the entire guest. The launcher turns off inner cgroups. Images and volumes survive stop and start. Choose port forwarding when you create the sandbox. For an older or custom image,
-use `--no-nested-containers` to create a guest with the image's default user and
-Apple Container's default path restrictions. Existing sandboxes keep their
-creation settings.
+The outer CPU and memory allocations apply to the entire guest. The launcher turns off inner cgroups. Images and volumes survive stop and start. Choose port forwarding when you create the sandbox. Use `--no-nested-containers` to keep the runtime’s default path restrictions and skip TUN setup. On Linux, the guest still runs as UID 1000. On macOS, it uses the image’s default user. Existing sandboxes keep their creation settings.
 
 ### Git commit identity
 

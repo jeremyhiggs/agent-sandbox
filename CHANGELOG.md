@@ -13,7 +13,7 @@ We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](htt
 - Added strict PR release checks and immutable publication of tested release assets.
 - Added workflow security, code complexity, duplication and prose checks.
 - Replaced the source installer with the same release archive used by CI.
-- Added support for Linux hosts with rootless Podman.
+- Added rootless Podman on Linux with Rex sessions, Herdr Core and nested containers.
 
 ### Changed
 
