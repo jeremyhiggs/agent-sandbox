@@ -5,7 +5,7 @@ Use rootless Podman on Linux or Apple Container on an Apple silicon Mac.
 Each sandbox keeps its tools and files until you delete it.
 CLI launches share no host files or credentials by default.
 
-See the [0.4.0 changelog](CHANGELOG.md#040---2026-12-09).
+See the [changelog](CHANGELOG.md).
 
 ## Install
 
