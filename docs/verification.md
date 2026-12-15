@@ -30,7 +30,10 @@ the live Chrome advisory audit. Chrome fails on published Medium or higher fixes
 in a newer Linux stable release. The audit requires network access. `audit`
 checks root and profile pnpm graphs, mise tools against OSV, repository Trivy
 findings and Chrome advisories. Running both tasks together runs the shared
-Chrome advisory check once.
+Chrome advisory check once. A newer version alone does not require an update.
+If the feed returns HTTP 429, the audit retries twice. It waits 5 then 15 seconds
+unless the server specifies a delay. A delay over 60 seconds or a third 429
+fails the audit.
 
 The lock check also checks each image SemVer and fingerprint against the source. If you change a build input, run `mise run image:versions:bump`. CI rejects changed inputs without a version bump.
 
@@ -291,6 +294,8 @@ Use an isolated Trivy cache if another scan holds its lock; do not disable scans
 ## CI coverage
 
 CI runs source and context checks, plus pnpm, OSV, Trivy and Chrome audits.
+The source job runs `mise run check:source`. The browser audit job checks
+the Chrome feed on every run, including the daily schedule.
 Native Linux amd64 and arm64 runners build, run and scan every profile in Docker.
 CI uploads vulnerability reports and OS SBOMs.
 

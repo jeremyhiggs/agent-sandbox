@@ -34,10 +34,10 @@ jobs:
         run: bash scripts/ci-setup.sh
       - name: Install locked development dependencies
         run: mise run setup
-      - name: Check source, locks, and browser advisories
+      - name: Check source and locks
         env:
           IMAGE_VERSION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: mise run check
+        run: mise run check:source
       - name: Verify Docker build context
         run: mise run check:image:context:ci
       - name: Detect a version bump

@@ -134,7 +134,11 @@ run = [
 
 [tasks.check]
 description = "Check source, types, unit tests, locks, and browser advisories"
-depends = ["lint", "test", "lock:check", "audit:browser"]
+depends = ["check:source", "audit:browser"]
+
+[tasks."check:source"]
+description = "Check source, types, unit tests and locks"
+depends = ["lint", "test", "lock:check"]
 
 [tasks.build]
 description = "Build every image profile with a shared browser base"

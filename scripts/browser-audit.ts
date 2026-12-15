@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 
 const endpoint =
   "https://chromereleases.googleblog.com/feeds/posts/default/-/Desktop%20Update/Stable%20updates";
@@ -77,7 +78,27 @@ export function browserReport(pinned: string, releases: Release[]) {
   };
 }
 
-export async function auditBrowser(pinned: string) {
+async function readPage(url: URL, wait: (ms: number) => Promise<void>) {
+  const backoff = [5000, 15000];
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    if (response.ok) return (await response.json()) as Feed;
+    await response.body?.cancel();
+    const error = new Error(`Chrome Releases feed HTTP ${response.status}`);
+    if (response.status !== 429 || attempt >= backoff.length) throw error;
+    const retry = response.headers.get("retry-after")?.trim() ?? "";
+    const ms = /^\d+$/.test(retry)
+      ? Number(retry) * 1000
+      : Date.parse(retry) - Date.now();
+    if (ms > 60_000) throw error;
+    await wait(ms > 0 ? ms : backoff[attempt]);
+  }
+}
+
+export async function auditBrowser(
+  pinned: string,
+  wait: (ms: number) => Promise<void> = delay,
+) {
   assert.match(pinned, /^\d+\.\d+\.\d+\.\d+$/, "Invalid browser version pin");
   const releases: Release[] = [];
   let start = 1;
@@ -88,10 +109,7 @@ export async function auditBrowser(pinned: string) {
       "max-results": "25",
       "start-index": String(start),
     }).toString();
-    const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-    if (!response.ok)
-      throw new Error(`Chrome Releases feed HTTP ${response.status}`);
-    const { feed } = (await response.json()) as Feed;
+    const { feed } = await readPage(url, wait);
     for (const entry of feed.entry) {
       const url = entry.link.find(({ rel }) => rel === "alternate")?.href;
       if (!url) continue;
