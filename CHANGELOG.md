@@ -2,7 +2,7 @@
 
 We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](https://semver.org/).
 
-## [0.4.0] - 2026-12-09
+## [0.4.0] - 2026-12-15
 
 ### Added
 
