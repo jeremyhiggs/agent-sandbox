@@ -24,11 +24,11 @@
   "passt": {
     "amd64": {
       "sha256": "f3636cb53c0d7fb8c7306be51d0802f9d011c9dd28abc26656c0c33e4db48c05",
-      "url": "https://deb.debian.org/debian/pool/main/p/passt/passt_0.0~git20261002.cba3570-1_amd64.deb"
+      "url": "https://snapshot.debian.org/archive/debian/20261003T083111Z/pool/main/p/passt/passt_0.0~git20261002.cba3570-1_amd64.deb"
     },
     "arm64": {
       "sha256": "44332f455df5591be3642a7290ced33c9389fbf8c63393b2a5fbe59f8e6cc196",
-      "url": "https://deb.debian.org/debian/pool/main/p/passt/passt_0.0~git20261002.cba3570-1_arm64.deb"
+      "url": "https://snapshot.debian.org/archive/debian/20261003T083111Z/pool/main/p/passt/passt_0.0~git20261002.cba3570-1_arm64.deb"
     },
     "version": "0.0~git20261002.cba3570-1"
   },

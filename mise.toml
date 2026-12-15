@@ -1,5 +1,5 @@
 [tools]
-node = "26.13.1"
+node = "26.15.0"
 pnpm = "12.25.1"
 biome = "2.6.7"
 "npm:typescript" = "7.0.2"
@@ -9,7 +9,7 @@ taplo = "0.10.0"
 yq = "4.54.3"
 actionlint = "1.7.12"
 jq = "1.8.2"
-gh = "2.106.1"
+gh = "2.107.0"
 zizmor = "1.32.0"
 vale = "3.30.0"
 jscpd = "5.4.3"
@@ -17,7 +17,7 @@ shellcheck = "0.11.0"
 shfmt = "3.14.1"
 stylua = "2.6.0"
 lua-language-server = "3.19.2"
-apko = "1.5.8"
+apko = "1.5.15"
 container = { version = "1.7.1", os = ["macos"] }
 
 [tool_config]
@@ -30,7 +30,7 @@ package_manager = "aube"
 # OS packages and CLI archives have locks. Refresh them by hand.
 [env]
 IMAGE_MISE_VERSION = "2026.11.7"
-IMAGE_NODE_VERSION = "24.22.3"
+IMAGE_NODE_VERSION = "26.15.0"
 IMAGE_PNPM_VERSION = "12.25.1"
 IMAGE_BROWSER_VERSION = "159.0.8154.59"
 IMAGE_BROWSER_SHA256_ARM64 = "fe56e982b4c76a71884a0ebc624ad8c0e47a8b64675bca90e588036adfac3fe9"
@@ -42,7 +42,7 @@ IMAGE_CLAUDE_VERSION = "2.1.322"
 IMAGE_AGY_VERSION = "1.5.18"
 IMAGE_AGENT_BROWSER_VERSION = "0.42.0"
 IMAGE_HC_VERSION = "0.1.20"
-IMAGE_GH_VERSION = "2.104.0"
+IMAGE_GH_VERSION = "2.107.0"
 
 [tasks.fmt]
 description = "Format scripts, documentation, and configuration"
@@ -145,21 +145,22 @@ description = "Remove disposable development sandboxes and project build caches"
 run = "node scripts/cleanup.ts"
 
 [tasks.scan]
-description = "Scan all Apple images for vulnerabilities and secrets"
+description = "Scan all local images for vulnerabilities and secrets"
 run = "node packages/cli/src/profiles.ts scan"
 
 [tasks."scan:json"]
-description = "Scan the Apple base image with a JSON CLI result and diagnostics on stderr"
-run = "node packages/cli/src/sandbox.ts scan --engine container --profile base --json"
+description = "Scan the local base image with a JSON CLI result and diagnostics on stderr"
+run = "node packages/cli/src/sandbox.ts scan --profile base --json"
 
 [tasks."test:smoke"]
-description = "Run the CLI, Herdr, and Rex smoke tests on an Apple silicon Mac"
+description = "Test the local CLI and the host integrations available on macOS"
 alias = "smoke"
-run = [
-  { task = "test:smoke:cli" },
-  { task = "test:smoke:herdr" },
-  { task = "test:smoke:rex" },
-]
+run = """
+mise run test:smoke:cli || exit 1
+if [ "$(uname -s)" = Darwin ]; then
+  mise run test:smoke:herdr && mise run test:smoke:rex
+fi
+"""
 
 [tasks."test:nested"]
 description = "Build and run rootless Podman and Compose fixtures, including host port forwarding"
@@ -189,7 +190,7 @@ description = "Test version detection and publication guards without publishing"
 run = "node --test tests/release-plan.test.ts"
 
 [tasks.package]
-description = "Build the macOS arm64 SEA and release archive with SHA-256 manifest"
+description = "Build the native SEA and release archive with a SHA-256 manifest"
 depends = ["setup"]
 run = "node scripts/package-release.ts"
 
@@ -200,16 +201,21 @@ run = "node scripts/check-package.ts"
 
 [tasks."test:release-binary"]
 description = "Verify and execute the downloaded native archive without rebuilding"
-run = "node scripts/check-package.ts"
+run = "node scripts/check-package.ts --smoke"
 
 [tasks."test:package:live"]
-description = "Build a matching Apple Container image and smoke test the packaged executable"
+description = "Build a matching image and smoke test the packaged executable"
 depends = ["package"]
 run = "node scripts/check-package.ts --live"
 
 [tasks."test:smoke:cli"]
-description = "Exercise persistent lifecycle, terminals, opt-in mounts, and isolated host hc"
-run = "node packages/cli/src/smoke.ts"
+description = "Exercise the local runtime, persistent lifecycle, terminals and opt-in mounts"
+run = """
+if [ "$(uname -s)" = Linux ]; then
+  exec node packages/cli/src/smoke-podman.ts "$@"
+fi
+exec node packages/cli/src/smoke.ts "$@"
+"""
 
 [tasks."smoke:cli"]
 description = "Test the installed CLI from a separate linked worktree and verify hc integration"
@@ -328,7 +334,9 @@ run = "pnpm audit --audit-level=moderate"
 run = "node packages/cli/src/profiles.ts audit"
 
 [tasks."audit:host-tools"]
-description = "Check pinned mise tools against OSV for Medium or higher vulnerabilities"
+description = "Check tool pins with OSV and scan host gh and apko with Trivy"
+# The repository scan can update its Trivy database at the same time.
+env.TRIVY_CACHE_DIR = "{{config_root}}/.artifacts/host-trivy-cache"
 run = "node scripts/mise-audit.ts"
 
 [tasks."audit:repo"]

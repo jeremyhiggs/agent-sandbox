@@ -17,6 +17,8 @@ export function copyRuntime(destination: string): void {
     "packages/cli/src/check-locks.ts",
     "packages/cli/src/paths.ts",
     "packages/cli/src/build-os.ts",
+    "packages/cli/src/runtime.ts",
+    "scripts/process.ts",
     ...globSync(
       [
         ".mise/locks/*/*/package.json",

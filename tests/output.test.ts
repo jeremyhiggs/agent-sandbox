@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "../packages/cli/src/sandbox.ts";
+import { runtimePlatform } from "./runtime-platform.ts";
 
 const cli = join(ROOT, "packages/cli/src/sandbox.ts");
 
@@ -125,6 +126,7 @@ console.log('scanner progress');
       ...process.env,
       DOCKER_HOST: "",
       DOCKER_CONTEXT: "",
+      NODE_OPTIONS: runtimePlatform("darwin"),
       PATH: `${bin}:${process.env.PATH}`,
       XDG_CACHE_HOME: join(root, "cache"),
       JSON_TEST_LOG: log,
@@ -142,13 +144,26 @@ function invoke(args: string[], env: NodeJS.ProcessEnv, input?: string) {
   });
 }
 
-function copyImageInputs(root: string) {
+function readCalls(env: NodeJS.ProcessEnv): string[][] {
+  return readFileSync(env.JSON_TEST_LOG!, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+function copyImageInputs(root: string, ...extra: string[]) {
   for (const file of [
     "Dockerfile",
     ".dockerignore",
     "mise.toml",
     "mise.lock",
     "pnpm-workspace.yaml",
+    "packages/cli/src/build-os.ts",
+    "packages/cli/src/paths.ts",
+    "packages/cli/src/runtime.ts",
+    "scripts/process.ts",
+    ...extra,
     ...globSync(
       [
         "packages/cli/image/*.ts",
@@ -189,12 +204,7 @@ test("default image identity tracks common and profile-specific build inputs, no
       join(root, "package.json"),
       '{"type":"module","version":"0.0.1"}',
     );
-    mkdirSync(join(root, "packages/cli/src"), { recursive: true });
-    for (const file of ["build-os.ts", "paths.ts"])
-      copyFileSync(
-        join(ROOT, "packages/cli/src", file),
-        join(root, "packages/cli/src", file),
-      );
+
     const tag = (
       profile: string,
       extraEnv: NodeJS.ProcessEnv = {},
@@ -266,7 +276,6 @@ test("default image identity tracks common and profile-specific build inputs, no
     );
     const versionsPath = join(root, "packages/cli/image/versions.json");
     const versions = JSON.parse(readFileSync(versionsPath, "utf8"));
-    mkdirSync(join(root, "scripts"));
     const bump = join(root, "scripts/image-versions.ts");
     copyFileSync(join(ROOT, "scripts/image-versions.ts"), bump);
     execFileSync(process.execPath, [bump, "--bump"], { env });
@@ -319,11 +328,7 @@ test("only development tasks mark sandboxes for checkout cleanup", () =>
     );
     assert.notEqual(invalid.status, 0);
     assert.match(invalid.stdout, /existing directory/);
-    const runs = readFileSync(env.JSON_TEST_LOG!, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as string[])
-      .filter((call) => call[0] === "run");
+    const runs = readCalls(env).filter((call) => call[0] === "run");
     assert.equal(runs.length, 2);
     assert.ok(
       !runs[0].some((arg) =>
@@ -348,10 +353,7 @@ test("run does not build or launch after an image inspection error", () =>
       },
     );
     assert.equal(result.status, 7, result.stderr);
-    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as string[]);
+    const calls = readCalls(env);
     assert.ok(
       calls.some(
         ([command, operation]) =>
@@ -368,12 +370,7 @@ test("run builds its missing bundled profile and reuses the built image", () =>
     env.JSON_TEST_MISSING_IMAGE = "agent-sandbox:agy-";
     env.JSON_TEST_BUILT_IMAGE = join(root, "built-image");
     mockApko(root);
-    const calls = (): string[][] =>
-      readFileSync(env.JSON_TEST_LOG!, "utf8")
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line));
+    const calls = (): string[][] => readCalls(env);
     try {
       const launch = () =>
         invoke(
@@ -452,12 +449,7 @@ test("packaged builds stage only release image inputs and write generated artifa
     writeFileSync(join(release, "package.json"), '{"type":"module"}');
     writeFileSync(join(release, ".agent-sandbox-release"), "");
     writeFileSync(join(release, "unrelated-private-file"), "not a build input");
-    mkdirSync(join(release, "packages/cli/src"), { recursive: true });
-    for (const file of ["build-os.ts", "paths.ts"])
-      copyFileSync(
-        join(ROOT, "packages/cli/src", file),
-        join(release, "packages/cli/src", file),
-      );
+
     mockApko(root);
     env.HOME = root;
     env.JSON_TEST_BUILT_IMAGE = join(root, "built-image");
@@ -631,10 +623,7 @@ test("login import failures delete the guest and redact the credential", () =>
       result.stdout + result.stderr,
       /synthetic-failure-token/,
     );
-    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
+    const calls = readCalls(env);
     assert.deepEqual(calls.at(-1), ["delete", "--force", "json-test"]);
   }));
 
@@ -643,6 +632,7 @@ test("an insecure login file or overlapping login mount fails before guest creat
     const home = realpathSync(root);
     const file = join(home, "login-file");
     writeFileSync(file, "synthetic-token", { mode: 0o644 });
+    chmodSync(file, 0o644);
     const args = [
       "run",
       "--agent",
@@ -820,10 +810,7 @@ test("a failed Antigravity login copy cleans up the new sandbox without exposing
       /Could not copy the Antigravity login/,
     );
     assert.doesNotMatch(result.stdout + result.stderr, /fake-copy-failure/);
-    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as string[]);
+    const calls = readCalls(env);
     assert.deepEqual(calls.at(-1), ["delete", "--force", "json-test"]);
     assert.ok(
       !calls.some((args) => args[0] === "exec" && args.includes("agy")),
@@ -888,10 +875,7 @@ test("run and start boot a stopped Apple Container service and reuse a running o
         invoke([subcommand, "--name", "json-test", "--detach", "--json"], env);
       assert.equal(launch(command).status, 0);
       assert.equal(launch(command === "run" ? "start" : "run").status, 0);
-      const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as string[]);
+      const calls = readCalls(env);
       assert.deepEqual(calls.slice(0, 2), [
         ["system", "status"],
         ["system", "start", "--disable-kernel-install"],
@@ -1315,11 +1299,7 @@ test("creation resolves host checkout identities and explicit overrides without 
       );
       assert.equal(result.status, 0, result.stderr);
       assert.equal(JSON.parse(result.stdout).ok, true);
-      const launch = readFileSync(env.JSON_TEST_LOG!, "utf8")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as string[])
-        .find((args) => args[0] === "run")!;
+      const launch = readCalls(env).find((args) => args[0] === "run")!;
       const variables = launch.flatMap((arg, i) =>
         arg === "--env" ? [launch[i + 1]] : [],
       );
@@ -1478,16 +1458,129 @@ test("guest access requires an exact current or legacy ownership label", () =>
           output.error.message,
           /Guest is not owned by this launcher/,
         );
-        const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
-          .trim()
-          .split("\n")
-          .map((line) => JSON.parse(line) as string[]);
+        const calls = readCalls(env);
         assert.ok(
           !calls.some((args) => args[0] === "exec"),
           "unowned guests must not be executed",
         );
       }
     }
+  }));
+
+function mockPodman(env: NodeJS.ProcessEnv) {
+  const id = "a".repeat(64);
+  writeFileSync(
+    join(env.PATH!.split(":")[0], "podman"),
+    `#!${process.execPath}
+const fs = require('node:fs');
+const [mode, action, ...args] = process.argv.slice(2);
+fs.appendFileSync(process.env.JSON_TEST_LOG, JSON.stringify([mode, action, ...args]) + '\\n');
+if (mode !== '--remote=false') process.exit(125);
+if (action === 'info') console.log(process.env.PODMAN_TEST_ROOTLESS || 'true');
+if (action === 'create') console.log('${id}');
+if (action === 'start' && process.env.PODMAN_TEST_START_FAIL) process.exit(125);
+if (action === 'container') console.log(JSON.stringify([{
+  Id: '${id}', Name: process.env.PODMAN_TEST_NAME || 'json-test',
+  Config: {Labels: JSON.parse(process.env.PODMAN_TEST_LABELS || '{}')},
+}]));
+if (action === 'exec' && args.includes('hc')) console.log(JSON.stringify({terminals: []}));
+`,
+    { mode: 0o755 },
+  );
+  env.NODE_OPTIONS = runtimePlatform("linux", 1000);
+  env.CONTAINER_HOST = "unix:///invalid-fixture-remote.sock";
+  const calls = (): string[][] => readCalls(env);
+  return { id, calls };
+}
+
+test("Podman creation uses local keep-id and removes the created ID when start fails", () =>
+  fixture((root, env) => {
+    const { id, calls } = mockPodman(env);
+    env.PODMAN_TEST_START_FAIL = "true";
+    const result = invoke(
+      [
+        "run",
+        "--name",
+        "json-test",
+        "--home",
+        root,
+        "--image",
+        "fixture:1",
+        "--publish",
+        "8080:80",
+        "--json",
+        "--exec",
+        "true",
+      ],
+      env,
+    );
+    assert.equal(result.status, 125, result.stderr);
+    assert.equal(JSON.parse(result.stdout).exit_code, 125);
+    const [info, create, start, remove] = calls();
+    assert.deepEqual(info.slice(0, 2), ["--remote=false", "info"]);
+    assert.equal(create[1], "create");
+    for (const [flag, value] of [
+      ["--userns", "keep-id:uid=1000,gid=1000"],
+      ["--user", "1000:1000"],
+      ["--publish", "127.0.0.1:8080:80"],
+    ])
+      assert.equal(create[create.indexOf(flag) + 1], value);
+    assert.ok(create.includes("--pull=never"));
+    assert.ok(create.includes("--http-proxy=false"));
+    assert.ok(
+      !create.some((arg) =>
+        [
+          "--privileged",
+          "--masked-path",
+          "--read-only-path",
+          "label=disable",
+        ].includes(arg),
+      ),
+    );
+    assert.deepEqual(start, ["--remote=false", "start", id]);
+    assert.deepEqual(remove, [
+      "--remote=false",
+      "rm",
+      "--force",
+      "--ignore",
+      id,
+    ]);
+  }));
+
+test("Podman rejects foreign names, legacy labels and a non-rootless engine", () =>
+  fixture((_root, env) => {
+    const { id, calls } = mockPodman(env);
+    const args = ["delete", "--name", "json-test", "--json"];
+    const root = invoke(args, {
+      ...env,
+      NODE_OPTIONS: runtimePlatform("linux", 0),
+    });
+    assert.equal(root.status, 1, root.stderr);
+    assert.match(JSON.parse(root.stdout).error.message, /non-root user/);
+    assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
+    for (const overrides of [
+      { PODMAN_TEST_ROOTLESS: "false" },
+      { PODMAN_TEST_LABELS: '{"dev.codex-sandbox.managed":"true"}' },
+      {
+        PODMAN_TEST_NAME: "different",
+        PODMAN_TEST_LABELS: '{"dev.agent-container.managed":"true"}',
+      },
+    ]) {
+      writeFileSync(env.JSON_TEST_LOG!, "");
+      const result = invoke(args, { ...env, ...overrides });
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(
+        JSON.parse(result.stdout).error.message,
+        /local rootless Podman|not owned by this launcher/,
+      );
+      assert.ok(!calls().some((args) => args[1] === "rm"));
+    }
+    const result = invoke(args, {
+      ...env,
+      PODMAN_TEST_LABELS: '{"dev.agent-container.managed":"true"}',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(calls().at(-1), ["--remote=false", "rm", "--force", id]);
   }));
 
 test("failed Herdr registration deletes only its new container and preserves existing machines", () =>
@@ -1545,10 +1638,7 @@ else { console.error('Unexpected hc command'); process.exit(91); }
       );
       if (scenario === "add-failure")
         assert.match(result.stderr, /fixture registration failed/);
-      const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as string[]);
+      const calls = readCalls(env);
       assert.equal(calls.filter((args) => args[0] === "run").length, 1);
       assert.deepEqual(
         calls.filter((args) => args[0] === "delete"),
@@ -1587,10 +1677,7 @@ test("JSON foreground exec streams output, consumes stdin and preserves nonzero 
     assert.equal(output.data.detached, false);
     assert.match(result.stderr, /piped input/);
     assert.match(result.stderr, /child stderr/);
-    const calls: string[][] = readFileSync(env.JSON_TEST_LOG!, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
+    const calls: string[][] = readCalls(env);
     assert.ok(!calls.some((args) => args.includes("hc")));
     const literal = invoke(
       [
@@ -1634,10 +1721,7 @@ test("JSON scans preserve independent reports and export the selected Docker ima
         assert.equal(observation.observation, "post-scan-cache");
         assert.equal(observation.trivy.VulnerabilityDB.UpdatedAt, "after-scan");
       }
-      const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as string[]);
+      const calls = readCalls(env);
       const scan = calls.find(
         (args) => args[0] === "trivy" && args[1] === "image",
       )!;
@@ -1674,11 +1758,9 @@ test("JSON scans preserve independent reports and export the selected Docker ima
         );
         assert.equal(result.status, 0, result.stderr);
         reports.push(JSON.parse(result.stdout).data.report);
-        const archive = readFileSync(env.JSON_TEST_LOG!, "utf8")
-          .trim()
-          .split("\n")
-          .map((line) => JSON.parse(line))
-          .findLast((args) => args[0] === "archive")[1];
+        const archive = readCalls(env).findLast(
+          (args) => args[0] === "archive",
+        )?.[1];
         assert.deepEqual(archive, {
           image: "sha256:requested",
           context: dockerEnv.DOCKER_CONTEXT,
@@ -1730,17 +1812,13 @@ test("JSON scans preserve independent reports and export the selected Docker ima
 
 test("repository audit preserves a post-scan metadata command failure", () =>
   fixture((root, env) => {
-    mkdirSync(join(root, "scripts"));
-    mkdirSync(join(root, "packages/cli/src"), { recursive: true });
-    for (const file of [
+    copyImageInputs(
+      root,
       "scripts/security.ts",
       "scripts/browser-audit.ts",
       "packages/cli/src/vulnerabilities.ts",
-      "packages/cli/src/paths.ts",
-      "scripts/process.ts",
       ".trivyignore.yaml",
-    ])
-      copyFileSync(join(ROOT, file), join(root, file));
+    );
     const result = spawnSync(
       process.execPath,
       [join(root, "scripts/security.ts"), "repo"],
@@ -1759,10 +1837,7 @@ test("repository audit preserves a post-scan metadata command failure", () =>
     );
     assert.ok(readFileSync(report, "utf8").includes('"Results"'));
     assert.throws(() => readFileSync(report.replace(/\.json$/, ".trivy.json")));
-    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as string[]);
+    const calls = readCalls(env);
     const scan = calls.find((args) => args[1] === "fs")!;
     assert.equal(scan[scan.indexOf("--scanners") + 1], "vuln");
     assert.ok(!calls.some((args) => args[1] === "convert"));
@@ -1770,19 +1845,12 @@ test("repository audit preserves a post-scan metadata command failure", () =>
 
 test("profile scans continue after findings and preserve execution-error precedence", () =>
   fixture((root, env) => {
-    mkdirSync(join(root, "scripts"));
-    mkdirSync(join(root, "packages/cli/src"), { recursive: true });
-    copyImageInputs(root);
-    for (const file of [
-      "packages/cli/image/packages.ts",
+    copyImageInputs(
+      root,
       "packages/cli/src/profiles.ts",
-      "packages/cli/src/build-os.ts",
-      "packages/cli/src/paths.ts",
       "packages/cli/src/vulnerabilities.ts",
-      "scripts/process.ts",
       ".trivyignore.yaml",
-    ])
-      copyFileSync(join(ROOT, file), join(root, file));
+    );
     const result = spawnSync(
       process.execPath,
       [join(root, "packages/cli/src/profiles.ts"), "scan", "docker"],
@@ -1796,10 +1864,7 @@ test("profile scans continue after findings and preserve execution-error precede
       result.stderr,
       /base \(exit 42\).*codex \(exit 7\).*opencode \(exit 42\).*claude \(exit 42\).*agy \(exit 42\)/,
     );
-    const calls = readFileSync(env.JSON_TEST_LOG!, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as string[]);
+    const calls = readCalls(env);
     assert.equal(
       calls.filter((args) => args[0] === "trivy" && args[1] === "image").length,
       5,
