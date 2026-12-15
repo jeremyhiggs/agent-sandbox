@@ -540,7 +540,7 @@ export function* listGuests(): Generator<{
   }
 }
 
-function inspectSandbox(name: string): Sandbox {
+function inspectSandbox(name: string): Sandbox & { autoRemove: boolean } {
   requireName(name);
   const [info] = JSON.parse(
     podman ? guest("container", "inspect", name) : guest("inspect", name),
@@ -552,7 +552,11 @@ function inspectSandbox(name: string): Sandbox {
   )
     throw new Error(`Guest is not owned by this launcher: ${name}`);
   // Use the ID in case a new guest takes this name.
-  return { id: podman ? info.Id : name, labels };
+  return {
+    id: podman ? info.Id : name,
+    labels,
+    autoRemove: podman && info.HostConfig?.AutoRemove === true,
+  };
 }
 
 function prepareDirectories(id: string, nested: boolean, paths: string[] = []) {
@@ -848,7 +852,7 @@ function removeGuest(id: string, cleanup = false) {
 
 export function stop(name: string, remove = false): void {
   if (podman) ensureRootlessPodman();
-  const { id, labels } = inspectSandbox(name);
+  const { id, labels, autoRemove } = inspectSandbox(name);
   try {
     const rex = rexSession(labels);
     if (rex) {
@@ -862,7 +866,11 @@ export function stop(name: string, remove = false): void {
     }
   } finally {
     if (remove) removeGuest(id);
-    else guest("stop", id);
+    else {
+      guest("stop", id);
+      // Some Podman versions leave --rm guests stopped. Cleanup may also win the race.
+      if (autoRemove) guest("rm", "--ignore", id);
+    }
   }
 }
 

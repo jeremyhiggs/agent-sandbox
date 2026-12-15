@@ -1479,9 +1479,11 @@ if (mode !== '--remote=false') process.exit(125);
 if (action === 'info') console.log(process.env.PODMAN_TEST_ROOTLESS || 'true');
 if (action === 'create') console.log('${id}');
 if (action === 'start' && process.env.PODMAN_TEST_START_FAIL) process.exit(125);
+if (action === 'stop' && process.env.PODMAN_TEST_STOP_FAIL) process.exit(125);
 if (action === 'rm' && process.env.PODMAN_TEST_REMOVE_FAIL) process.exit(17);
 if (action === 'container') console.log(JSON.stringify([{
   Id: '${id}', Name: process.env.PODMAN_TEST_NAME || 'json-test',
+  HostConfig: {AutoRemove: process.env.PODMAN_TEST_AUTO_REMOVE === 'true'},
   Config: {Labels: JSON.parse(process.env.PODMAN_TEST_LABELS || '{}')},
 }]));
 if (action === 'exec' && args.includes('hc')) console.log(JSON.stringify({terminals: []}));
@@ -1610,6 +1612,40 @@ test("Podman cleanup failure preserves the startup error and reports the guest I
     assert.equal(output.exit_code, 125);
     assert.match(output.error.message, /podman --remote=false start/);
     assert.ok(result.stderr.includes(`Could not remove guest ${id}`));
+  }));
+
+test("Podman stop removes only disposable guests by inspected ID", () =>
+  fixture((_root, env) => {
+    const { id, calls } = mockPodman(env);
+    env.PODMAN_TEST_LABELS = '{"dev.agent-container.managed":"true"}';
+    const args = ["stop", "--name", "json-test", "--json"];
+    const stop = ["--remote=false", "stop", id];
+    const persistent = invoke(args, env);
+    assert.equal(persistent.status, 0, persistent.stderr);
+    assert.deepEqual(calls().slice(2), [stop]);
+
+    writeFileSync(env.JSON_TEST_LOG!, "");
+    env.PODMAN_TEST_AUTO_REMOVE = "true";
+    const disposable = invoke(args, env);
+    assert.equal(disposable.status, 0, disposable.stderr);
+    assert.deepEqual(calls().slice(2), [
+      stop,
+      ["--remote=false", "rm", "--ignore", id],
+    ]);
+  }));
+
+test("Podman stop preserves failures and never removes a guest after a failed stop", () =>
+  fixture((_root, env) => {
+    const { calls } = mockPodman(env);
+    env.PODMAN_TEST_LABELS = '{"dev.agent-container.managed":"true"}';
+    env.PODMAN_TEST_AUTO_REMOVE = "true";
+    const args = ["stop", "--name", "json-test", "--json"];
+    const failed = invoke(args, { ...env, PODMAN_TEST_STOP_FAIL: "true" });
+    assert.equal(failed.status, 125, failed.stderr);
+    assert.ok(!calls().some((call) => call[1] === "rm"));
+    const cleanup = invoke(args, { ...env, PODMAN_TEST_REMOVE_FAIL: "true" });
+    assert.equal(cleanup.status, 17, cleanup.stderr);
+    assert.equal(JSON.parse(cleanup.stdout).exit_code, 17);
   }));
 
 test("Podman rejects foreign names, legacy labels and a non-rootless engine", () =>
