@@ -6,21 +6,30 @@ We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](htt
 
 ### Added
 
-- Packaged the CLI as a Node SEA binary with its image assets. Install it on Apple silicon with Mise and check the SHA-256 manifest.
+- Packaged the CLI as a Node SEA binary with its image assets. Install it on Apple silicon or Linux x86_64 with Mise and check the SHA-256 manifest.
 - Added explicit `register rex` and `register herdr` commands. Repeat registration after switching releases.
 - Added independent image semantic versions and a gate for changes to build inputs. Existing sandboxes keep their images.
 - Added Back navigation, cached project discovery and manual refresh to both palettes.
 - Added strict PR release checks and immutable publication of tested release assets.
 - Added workflow security, code complexity, duplication and prose checks.
 - Replaced the source installer with the same release archive used by CI.
+- Added Linux host support using rootless Podman to run containers.
 
 ### Changed
 
 - Rex launches use two palettes, with optional name, checkout, and prompt changes. Agent launches use the host login by default, with an option to disable it.
+- Fetch `passt` from Debian Snapshot and check each archive against its
+  pinned SHA-256.
 
 ### Security
 
 - Updated Chrome for Testing to `159.0.8154.59` for Linux arm64 and amd64 security fixes.
+- Updated Node.js to `26.15.0` in the CLI binary and the shared Wolfi image.
+  The five rebuilt Linux x86_64 profiles cleared the Node findings.
+  [Node.js security releases](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases)
+- Updated apko to `1.5.15` for CVE-2026-147385. Updated the Wolfi packages for
+  GitHub CLI and Git LFS on both architectures for CVE-2026-97044.
+  [Remaining dependency issues](docs/reproducibility.md#known-dependency-issues)
 
 ## [0.3.0] - 2026-12-07
 

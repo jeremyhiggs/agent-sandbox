@@ -8,12 +8,25 @@ set -euo pipefail
   exit 1
 }
 dist=.artifacts/release
-asset="agent-sandbox-${RELEASE_TAG#v}-macos-arm64.tar.gz"
+prefix="agent-sandbox-${RELEASE_TAG#v}"
+linux="$prefix-linux-x64.tar.gz"
+macos="$prefix-macos-arm64.tar.gz"
 
-verify_assets() {
-  local checksum
-  checksum=$(shasum -a 256 "$1/$asset") || return 1
-  printf '%s  %s\n' "${checksum%% *}" "$asset" | cmp - "$1/SHA256SUMS"
+verify_assets() (
+  cd "$1" || exit 1
+  shasum -a 256 "$linux" "$macos" | cmp - SHA256SUMS
+)
+
+assemble_assets() {
+  local target source asset
+  mkdir -p "$dist" || return 1
+  for target in linux-x64 macos-arm64; do
+    source=".artifacts/tested/agent-sandbox-$target"
+    asset="$prefix-$target.tar.gz"
+    (cd "$source" && shasum -a 256 "$asset" | cmp - SHA256SUMS) || return 1
+    cp "$source/$asset" "$dist/$asset" || return 1
+  done
+  cat .artifacts/tested/agent-sandbox-{linux-x64,macos-arm64}/SHA256SUMS >"$dist/SHA256SUMS"
 }
 
 verify_tag() {
@@ -31,6 +44,7 @@ prepare() {
     echo 'Release preparation requires a push to main' >&2
     exit 1
   }
+  assemble_assets || exit 1
   verify_assets "$dist" || exit 1
   local state commit
   commit=$(git rev-parse --verify --end-of-options "$GITHUB_SHA^{commit}") || exit 1
@@ -67,7 +81,7 @@ verify() {
   # An immutable retry verifies the original manifest, not freshly built bytes.
   published=$(mktemp -d)
   trap 'rm -rf "$published"' EXIT
-  gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$published" --pattern "$asset" --pattern SHA256SUMS
+  gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$published" --pattern "$linux" --pattern "$macos" --pattern SHA256SUMS
   verify_assets "$published" || exit 1
   if [[ "${PUBLISHED_NOW:-}" == true ]]; then
     cmp "$dist/SHA256SUMS" "$published/SHA256SUMS"

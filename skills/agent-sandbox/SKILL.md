@@ -1,28 +1,30 @@
 ---
 name: agent-sandbox
 description: >-
-  Run agents and shells in persistent Linux sandboxes on Apple silicon Macs.
+  Run agents and shells in persistent sandboxes on Linux and Apple silicon Macs.
   Use for sandbox lifecycle, opt-in file and login sharing, and Rex or Herdr
   supervision. Preserve an explicitly chosen execution environment.
 ---
 
 # Agent Sandbox
 
-Run `agent-sandbox` on the host Mac. Use `agent-sandbox --help` for command
-options. The guest already contains project tools and hc.
+Run `agent-sandbox` on the host. Linux uses local rootless Podman. macOS uses
+Apple Container. Use `agent-sandbox --help` for options. The guest includes Mise
+and hc.
 
 ## Install and select a sandbox
 
-If the launcher is missing, ask before you install it:
+If the launcher is missing on Linux x86_64 or Apple silicon, ask before you install it:
 
 ```sh
 mise use -g github:jeremyhiggs/agent-sandbox@VERSION
 mise x -- agent-sandbox --version
 ```
 
-Register only the requested command palette with `agent-sandbox register rex`
-or `agent-sandbox register herdr`. Repeat registration after switching releases.
-Install on the Mac that runs the sandbox. The tool cannot set up a remote host.
+On a Mac, set up the app the user chose. Run `agent-sandbox register rex`
+or `agent-sandbox register herdr`. Run it again when you switch versions.
+
+On Linux, use hc in the guest to run shells.
 
 Check `agent-sandbox status`. Reuse a suitable running sandbox with `shell`, or
 restart a stopped sandbox with `start`. The launcher sets mounts, image and resources at creation. Choose only the resources and shares needed for the task.
@@ -39,7 +41,7 @@ Use `--agent codex|claude|opencode|agy` to select an agent. Omit `--agent` for
 Bash. `--prompt` requires an agent. `--exec` consumes all remaining arguments
 literally; use a shell for shell syntax.
 
-Choose at most one integration at creation:
+On macOS, choose at most one host integration at creation:
 
 - With **Herdr**, launch directly from the supervising host hc terminal. Use
   `--herdr --detach` when the guest should run independently. Use
@@ -125,8 +127,8 @@ Verify receipt and the parent route before starting expensive work. Run host com
 
 Use focused tests and an explicit resource budget. Do not automatically expand
 the test scope or resource allocation after an OOM. Keep temporary tools and
-reports outside the source checkout. Guest Podman is rootless; use `--publish`
-when the host needs loopback access to a guest port.
+reports outside the source checkout. Use `--publish` when the host needs
+loopback access to a guest port. Nested containers are a macOS feature.
 
 Before deletion, verify the worker's report, changed files, commits and tests.
 Save the handoff outside the sandbox. Export guest-local work before teardown.

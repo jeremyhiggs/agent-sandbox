@@ -1,15 +1,17 @@
 # Agent Sandbox
 
-Run Codex, Claude Code, OpenCode, Antigravity or Bash in a persistent Linux
-sandbox on an Apple silicon Mac. Each sandbox keeps its tools and files until
-you delete it. CLI launches share no host files or credentials by default.
+Run Codex, Claude Code, OpenCode, Antigravity or Bash in a persistent sandbox.
+Use rootless Podman on Linux or Apple Container on an Apple silicon Mac.
+Each sandbox keeps its tools and files until you delete it.
+CLI launches share no host files or credentials by default.
 
-See what changed in [0.4.0](CHANGELOG.md).
+See the [0.4.0 changelog](CHANGELOG.md#040---2026-12-09).
 
 ## Install
 
-You need an Apple silicon Mac, Git and [Mise](https://mise.jdx.dev) 2026.11.12
-or later. Agent Sandbox uses Apple's `container` runtime. The CLI includes Node.js.
+Install Git and [Mise](https://mise.jdx.dev) 2026.11.12 or later.
+On Linux x86_64, [set up rootless Podman](docs/usage.md#linux-x86_64).
+Apple silicon Macs use Apple Container. Both native releases include Node.js.
 
 ```sh
 mise use -g github:jeremyhiggs/agent-sandbox@0.4.0
@@ -18,7 +20,7 @@ mise x -- agent-sandbox --version
 
 Activate Mise in your shell or add its shims to `PATH`.
 
-If you use Rex or Herdr, register its palette.
+On macOS, register the palette if you use Rex or Herdr.
 
 ```sh
 mise x -- agent-sandbox register rex

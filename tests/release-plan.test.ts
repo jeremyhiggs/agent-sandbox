@@ -103,8 +103,17 @@ test("a retry verifies an existing immutable release without replacing its teste
     for (const dir of [dist, published, bin])
       mkdirSync(dir, { recursive: true });
     const remote = join(root, "remote.git");
+    const gitEnv = {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+    };
     const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+      execFileSync("git", args, {
+        cwd: root,
+        encoding: "utf8",
+        env: gitEnv,
+      }).trim();
     git("init", "-q");
     git("init", "--bare", "-q", remote);
     git("remote", "add", "origin", remote);
@@ -123,16 +132,27 @@ test("a retry verifies an existing immutable release without replacing its teste
       );
     const sha = fixtureCommit("release");
     const other = fixtureCommit("other commit");
-    const asset = "agent-sandbox-1.2.3-macos-arm64.tar.gz";
-    const createAsset = (dir: string, contents: string) => {
-      writeFileSync(join(dir, asset), contents);
-      writeFileSync(
-        join(dir, "SHA256SUMS"),
-        `${createHash("sha256").update(contents).digest("hex")}  ${asset}\n`,
-      );
-    };
-    createAsset(dist, "new runner archive bytes");
-    createAsset(published, "already tested and published archive bytes");
+    const targets = ["linux-x64", "macos-arm64"];
+    const archive = (target: string) => `agent-sandbox-1.2.3-${target}.tar.gz`;
+    const tested = (target: string) =>
+      join(root, ".artifacts", "tested", "agent-sandbox-" + target);
+    function createAssets(contents: string, fresh = false) {
+      let manifest = "";
+      for (const target of targets) {
+        const dir = fresh ? tested(target) : published;
+        mkdirSync(dir, { recursive: true });
+        const bytes = contents + target;
+        const asset = archive(target);
+        writeFileSync(join(dir, asset), bytes);
+        const line = `${createHash("sha256").update(bytes).digest("hex")}  ${asset}\n`;
+        if (fresh) writeFileSync(join(dir, "SHA256SUMS"), line);
+        manifest += line;
+      }
+      if (!fresh) writeFileSync(join(published, "SHA256SUMS"), manifest);
+      return manifest;
+    }
+    const expected = createAssets("new runner archive bytes", true);
+    createAssets("previous release");
     const output = join(root, "output");
     writeFileSync(
       join(bin, "gh"),
@@ -150,7 +170,15 @@ case "$*" in
     esac ;;
   'release verify'*) [ "$SCENARIO" = immutable ] ;;
   'release view'*) case "$SCENARIO" in immutable|attestation-failed) echo true ;; *) echo false ;; esac ;;
-  'release download'*) while [ "$1" != --dir ]; do shift; done; cp "$PUBLISHED_FIXTURE"/* "$2/" ;;
+  'release download'*)
+    while [ "$1" != --dir ]; do shift; done
+    dest=$2
+    shift 2
+    while [ "$#" -gt 0 ]; do
+      [ "$1" = --pattern ] || exit 2
+      cp "$PUBLISHED_FIXTURE/$2" "$dest/" || exit 1
+      shift 2
+    done ;;
   *) exit 2 ;;
 esac
 `,
@@ -169,7 +197,7 @@ esac
           cwd: root,
           encoding: "utf8",
           env: {
-            ...process.env,
+            ...gitEnv,
             PATH: `${bin}:${process.env.PATH}`,
             GITHUB_SHA: sha,
             GITHUB_REPOSITORY: "fixture/agent-sandbox",
@@ -189,6 +217,12 @@ esac
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(output, "utf8"), "publish=true\n");
     }
+    assert.equal(readFileSync(join(dist, "SHA256SUMS"), "utf8"), expected);
+    for (const target of targets)
+      assert.deepEqual(
+        readFileSync(join(dist, archive(target))),
+        readFileSync(join(tested(target), archive(target))),
+      );
     const prepared = invoke("prepare", "immutable");
     assert.equal(prepared.status, 0, prepared.stderr);
     assert.equal(readFileSync(output, "utf8"), "");
@@ -222,16 +256,23 @@ esac
       invoke("verify", "immutable", { PUBLISHED_NOW: "true" }).status,
       0,
     );
-    createAsset(published, "new runner archive bytes");
-    assert.equal(
-      invoke("verify", "immutable", { PUBLISHED_NOW: "true" }).status,
-      0,
-    );
-    writeFileSync(join(published, asset), "corrupted archive");
-    assert.notEqual(invoke("verify", "immutable").status, 0);
-    writeFileSync(join(dist, asset), "corrupted archive");
-    assert.notEqual(invoke("prepare", "new").status, 0);
-    assert.equal(readFileSync(output, "utf8"), "");
+    for (const target of targets) {
+      createAssets("new runner archive bytes");
+      assert.equal(
+        invoke("verify", "immutable", { PUBLISHED_NOW: "true" }).status,
+        0,
+      );
+      writeFileSync(join(published, archive(target)), "corrupted archive");
+      assert.notEqual(invoke("verify", "immutable").status, 0);
+      const source = tested(target);
+      writeFileSync(join(source, archive(target)), "corrupted archive");
+      assert.notEqual(invoke("prepare", "new").status, 0);
+      assert.equal(readFileSync(output, "utf8"), "");
+      createAssets("new runner archive bytes", true);
+      rmSync(join(source, "SHA256SUMS"));
+      assert.notEqual(invoke("prepare", "new").status, 0);
+      createAssets("new runner archive bytes", true);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

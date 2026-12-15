@@ -58,20 +58,26 @@ For docs-only changes, run source checks and the privacy review. Skip image chec
 
 ## Image checks
 
-Run `mise run check:image` to verify images with Apple Container, the runtime
-used by the launcher and its smoke tests. Linux CI uses Docker. Run
-`mise run check:image docker` to reproduce the CI image checks locally.
+On macOS, run `mise run check:image` to verify images with Apple Container.
+Run `mise run check:image docker` to use the same runtime as the CI image jobs.
 
 The task checks the build context, builds `base`, `codex`, `opencode`, `claude`,
 and `agy`, then runs the runtime checks and scans. It still scans if a runtime
-check fails. Report the architecture you tested. The two runtimes have separate
-image stores.
+check fails. Report the architecture you tested. Each runtime has its own
+image store.
 
-On Apple silicon, `mise run test:package` builds the release archive. It checks the SHA-256, files and ad hoc signature. It runs the Node SEA binary outside the repo, with no Node on PATH. CI uploads the archive and checks it on a fresh Mac with `mise run test:release-binary`. These checks do not prove a live Mise install or launch in Apple Container. Run `mise run test:package:live` on a Mac to build the image and test the CLI from the archive.
+`mise run test:package` builds and checks the native archive on Linux x86_64
+and Apple silicon. It checks the SHA-256 and files, then runs the Node SEA
+outside the repo with no Node on PATH. On macOS it also checks the ad hoc
+signature. Run `mise run test:package:live` to build the image and test the
+packaged CLI with the local engine.
 
-Test images you already built with `mise run check:image:runtime` for Apple Container or `mise run check:image:runtime:ci` for Docker.
+On Linux x86_64, `mise run build` builds all five profiles in local rootless
+Podman. `mise run check:image:runtime` checks the installed tools, browser and
+agent separation in those images. `mise run scan` scans their local image
+archives. Use `mise run check:image:runtime:ci` to check Docker images.
 
-Use `mise run scan:json` for the focused Apple base-image scan through the JSON
+Use `mise run scan:json` for the focused local base-image scan through the JSON
 CLI path. It runs the same policy gate, keeps native reports, and sends scanner
 diagnostics to stderr. It does not replace the scan of every profile above.
 
@@ -83,6 +89,12 @@ Runtime checks verify tool versions, agent separation and launch flags. They che
 
 ## Lifecycle, mounts, and terminals
 
+On Linux, `mise run test:smoke:cli` checks writes to a linked Git worktree.
+It checks file ownership, read-only login files and protection for unmanaged
+containers. It tests guest hc input and loopback TCP. It installs tools with
+guest Mise and checks them after restart. The smoke removes its own fixtures
+and containers. It uses the local image store.
+
 After building the base image, `mise run test:nested` verifies a rootless
 Podman build, a standalone container and a two-service Compose stack in a
 disposable Apple guest. It builds from a shared linked worktree and tests inner
@@ -90,9 +102,9 @@ read/write and read-only bind mounts alongside synthetic Codex auth and skills
 mounts. It also tests HTTP from the guest and macOS loopback, DNS between Compose
 services, and that an image can run again after a guest restart.
 
-Launcher checks need Apple Container running and the images in its image store.
-Run `mise run build` if they are missing. Docker image checks use a separate
-image store and do not prepare these launcher tests.
+On macOS, the launcher checks use images from the Apple Container store.
+Run `mise run build` there to prepare the images. On Linux, the launcher
+smoke uses the rootless Podman store and builds the base profile if needed.
 
 When you change the launcher, mounts, file state, terminals or hc links, run:
 
@@ -128,9 +140,9 @@ working provider login, subscription access or token refresh. Apple's VM still s
 
 ## Local integration smoke tests
 
-Run `mise run test:smoke` to run the CLI, Herdr, and Rex smoke tests in order.
-The suite needs an Apple silicon Mac with Git, Apple Container, and locally built
-images. Build them from the revision you are testing with `mise run build`.
+Run `mise run test:smoke` to test the CLI with the local engine. Linux runs
+the rootless Podman suite. On Apple silicon the CLI, Herdr and Rex tests
+run in order. The Mac suite needs Git, Apple Container and local images. Build them from the revision you are testing with `mise run build`.
 The focused Herdr and Rex checks need only the matching `base` image. They start the
 Apple Container service if needed and check prerequisites before creating a
 sandbox.
@@ -243,7 +255,7 @@ normal `agent-sandbox delete` command.
 
 Keep reports under ignored `.artifacts/`:
 
-- `vulnerabilities-{container,docker}-agent-sandbox-*.json` for image scan reports.
+- `vulnerabilities-{container,docker,podman}-agent-sandbox-*.json` for image scan reports.
 - `vulnerabilities-repo-UUID.json`
 - `vulnerabilities-*.trivy.json` for the scanner version, effective cache and
   database metadata observed after each successful scan, including scans whose
@@ -263,6 +275,9 @@ unrun check is not a clean scan. The CLI prints a `--json` result apart from the
 
 Docker scans inspect the chosen daemon. They report the real image ID and platform. They export that ID through Docker before scanning. This keeps the context's SSH or TLS transport and never falls back to a registry.
 
+Podman scans inspect the local rootless store. They report the image ID and
+platform, then export that ID to a Docker archive for Trivy.
+
 Apple Container scans export the OCI layout because Trivy has no native Apple image source. Each scan has its own report and sidecar path, so scans cannot replace each other's inputs. Docker runtime fixtures use `--pull=never` and `--rm`. Cleanup removes their anonymous volumes too. Runtime checks run the real entry points. They do not scan for flaws.
 
 Do not build the same local tags in more than one worktree at once. Check with other build and scan owners before you clean images or caches. Save their reports first. Check the exact tags on the active daemon before you decide an image is missing.
@@ -273,7 +288,9 @@ Old reports and mock tests do not count as fresh scans. When you quote results, 
 `mise run audit:host-tools` checks the repository's Mise pins and the running
 Mise version against OSV. Use Mise 2026.11.12 or later. The report in
 `.artifacts/mise-audit.json` includes lower and unrated findings and tools
-Mise could not look up.
+Mise could not look up. Trivy also scans the installed gh and apko binaries
+for Go dependencies on the current host. It records all severities in
+`.artifacts/vulnerabilities-host-*.json`. See [known dependency issues](reproducibility.md#known-dependency-issues).
 Use an isolated Trivy cache if another scan holds its lock; do not disable scans.
 
 ## CI coverage
@@ -281,6 +298,13 @@ Use an isolated Trivy cache if another scan holds its lock; do not disable scans
 CI runs source and context checks, plus pnpm, OSV, Trivy and Chrome audits.
 Native Linux amd64 and arm64 runners build, run and scan every profile in Docker.
 CI uploads vulnerability reports and OS SBOMs.
+The package and smoke matrices cover macOS arm64 and Linux x86_64.
+Each build runs `mise run test:package` and uploads the archive and its manifest.
+A fresh runner downloads that artifact by ID and runs `mise run test:release-binary`
+without rebuilding. Linux exercises the packaged CLI with rootless Podman.
+[GitHub-hosted Macs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+cannot run nested VMs. They verify the signature and execute the native CLI.
+Test Apple Container on a local Mac before publication.
 Runtime checks and scans require a successful build. A runtime-check failure
 still allows scanning that built image, while keeping the job failed.
 
@@ -288,17 +312,21 @@ Pushes, PRs and manual runs use full CI. At **00:00 UTC** each day, CI audits to
 
 ## Releases
 
-Before you merge a version bump to `main`, test the release candidate on an Apple silicon Mac. Run the CLI, Herdr and Rex smoke tests. Check that they pass.
+Before you merge a version bump to `main`, run both checks on an Apple silicon Mac and a Linux x86_64 host.
 
 ```sh
+mise run test:package:live
 mise run test:smoke
 ```
 
-This is a local release rule. Linux CI tests the source, scans and images. Mac CI builds and checks the archive.
-
 To release, raise the stable version in `package.json` by hand. Add notes under `## [X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md` with standard change categories. CI uses Git and version sort against the event base SHA. PRs check new versions and notes. Ordinary PRs need neither. Only a strict increase on a push to `main` can release.
 
-Source, audits, image, package and native smoke jobs must all pass. CI downloads its own tested archive by artifact ID and checks `SHA256SUMS`. Git pushes the `vX.Y.Z` tag without force. A conflicting tag fails. Strict Changelog Reader checks the notes; GH Release uploads the archive and manifest to a draft and publishes it.
+The release waits for source checks, audits, image checks and both native
+package and smoke jobs. CI downloads the same two artifacts by ID, checks
+each archive and combines the verified manifests into one `SHA256SUMS`.
+Git pushes the `vX.Y.Z` tag without force. A conflicting tag fails.
+Changelog Reader checks the notes. GH Release publishes both archives and
+the manifest from a draft.
 
 Turn on immutable releases under **Settings → General → Releases**. CI checks the exact tag and the published hashes. `gh release verify` checks the signed release proof. Run `mise run test:release` to test these rules without a real release.
 

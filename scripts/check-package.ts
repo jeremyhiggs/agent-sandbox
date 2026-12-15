@@ -18,12 +18,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "../packages/cli/src/paths.ts";
+import { dist, macos, name, version } from "./package-target.ts";
 
-const { version } = JSON.parse(
-  readFileSync(join(ROOT, "package.json"), "utf8"),
-);
-const name = `agent-sandbox-${version}-macos-arm64`;
-const dist = join(ROOT, ".artifacts", "release");
 const archive = join(dist, `${name}.tar.gz`);
 const checksum = createHash("sha256")
   .update(readFileSync(archive))
@@ -40,9 +36,10 @@ try {
   accessSync(binary, constants.X_OK);
   assert.match(
     execFileSync("file", [binary], { encoding: "utf8" }),
-    /Mach-O.*arm64/,
+    macos ? /Mach-O.*arm64/ : /ELF 64-bit.*x86-64/,
   );
-  execFileSync("/usr/bin/codesign", ["--verify", "--strict", binary]);
+  if (macos)
+    execFileSync("/usr/bin/codesign", ["--verify", "--strict", binary]);
   assert.ok(
     readFileSync(join(installation, "NODE-LICENSE.txt"), "utf8").length,
   );
@@ -94,15 +91,17 @@ try {
     readFileSync(join(installation, "skills/agent-sandbox/SKILL.md"), "utf8"),
   );
   execFileSync("git", ["init", "-q", scratch]);
-  const context = JSON.parse(
-    run(["palette-context", `--mount-git=${scratch}`, "--json"]),
-  );
-  assert.equal(
-    context.data.checkout,
-    execFileSync("git", ["-C", scratch, "rev-parse", "--show-toplevel"], {
-      encoding: "utf8",
-    }).trim(),
-  );
+  if (macos) {
+    const context = JSON.parse(
+      run(["palette-context", `--mount-git=${scratch}`, "--json"]),
+    );
+    assert.equal(
+      context.data.checkout,
+      execFileSync("git", ["-C", scratch, "rev-parse", "--show-toplevel"], {
+        encoding: "utf8",
+      }).trim(),
+    );
+  }
   // Test the shipped register commands without changing live user config.
   // Other tests check the native apps.
   const tools = join(scratch, "tools");
@@ -122,12 +121,23 @@ exec "$@"
     { mode: 0o755 },
   );
   writeFileSync(
-    join(tools, "container"),
-    `#!/bin/sh
+    join(tools, macos ? "container" : "podman"),
+    macos
+      ? `#!/bin/sh
 set -eu
 [ "$PWD" = "$EXPECTED_CWD" ]
 [ "$1" = ls ]
 printf '[]\n'
+`
+      : `#!/bin/sh
+set -eu
+[ "$PWD" = "$EXPECTED_CWD" ]
+[ "$1" = --remote=false ]
+case "$2" in
+  info) printf 'true\n' ;;
+  ps) printf '[]\n' ;;
+  *) exit 1 ;;
+esac
 `,
     { mode: 0o755 },
   );
@@ -149,6 +159,7 @@ printf '[]\n'
     HERDR_APP_HOME: herdrHome,
   };
   const registerBoth = (dir: string) => {
+    if (!macos) return;
     for (const integration of ["rex", "herdr"])
       assert.equal(
         JSON.parse(run(["register", integration, "--json"], registrationEnv))
@@ -205,7 +216,12 @@ printf '[]\n'
   assert.notEqual(run(["--skill"]), "# Second release fixture\n");
   assert.equal(run(["--version"]), `agent-sandbox ${version}\n`);
   registerBoth(installation);
-  if (process.argv.includes("--live")) {
+  // GitHub-hosted Macs cannot start the Apple Container VM.
+  const hostedMac = macos && process.env.RUNNER_ENVIRONMENT === "github-hosted";
+  if (
+    process.argv.includes("--live") ||
+    (process.argv.includes("--smoke") && !hostedMac)
+  ) {
     const env = {
       ...process.env,
       XDG_CACHE_HOME: join(ROOT, ".artifacts", "package-cache"),
@@ -217,7 +233,11 @@ printf '[]\n'
     });
     execFileSync(
       process.execPath,
-      [join(ROOT, "packages/cli/src/smoke.ts"), "--cli", binary],
+      [
+        join(ROOT, "packages/cli/src", macos ? "smoke.ts" : "smoke-podman.ts"),
+        "--cli",
+        binary,
+      ],
       { env, stdio: "inherit", cwd: scratch },
     );
   }

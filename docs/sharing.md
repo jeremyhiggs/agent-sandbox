@@ -22,6 +22,10 @@ agent-sandbox run --name feature --agent codex --mount-git --mount-codex-auth \
 
 The launcher prints each mount's source, target and mode before startup. It sets mounts at creation. `shell` and `start` reuse them.
 
+On Linux, Podman maps the guest user to your host UID and primary GID.
+Mounts keep their host file modes and SELinux labels.
+See the [Linux mount requirements](usage.md#linux-x86_64).
+
 ### Directory rules
 
 - Use existing source directories. Relative paths start at the caller's working

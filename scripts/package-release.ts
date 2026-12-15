@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -14,15 +13,8 @@ import { dirname, join } from "node:path";
 import { build } from "esbuild";
 import { ROOT } from "../packages/cli/src/paths.ts";
 import { copyRuntime } from "../packages/cli/src/runtime-files.ts";
+import { dist, macos, name, version } from "./package-target.ts";
 
-assert.equal(process.platform, "darwin", "Packaging requires macOS");
-assert.equal(process.arch, "arm64", "Packaging requires Apple silicon");
-const { version } = JSON.parse(
-  readFileSync(join(ROOT, "package.json"), "utf8"),
-);
-assert.match(version, /^\d+\.\d+\.\d+$/);
-const name = `agent-sandbox-${version}-macos-arm64`;
-const dist = join(ROOT, ".artifacts", "release");
 const scratch = mkdtempSync(join(tmpdir(), "agent-sandbox-package-"));
 const release = join(scratch, name);
 try {
@@ -53,14 +45,15 @@ try {
     }),
   );
   execFileSync(process.execPath, ["--build-sea", sea], { stdio: "inherit" });
-  execFileSync("/usr/bin/codesign", [
-    "--force",
-    "--sign",
-    "-",
-    "--identifier",
-    "local.agent-sandbox",
-    executable,
-  ]);
+  if (macos)
+    execFileSync("/usr/bin/codesign", [
+      "--force",
+      "--sign",
+      "-",
+      "--identifier",
+      "local.agent-sandbox",
+      executable,
+    ]);
   copyFileSync(
     join(dirname(process.execPath), "..", "LICENSE"),
     join(release, "NODE-LICENSE.txt"),

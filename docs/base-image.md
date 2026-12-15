@@ -38,15 +38,19 @@ mise install
 mise run versions
 ```
 
-New sandboxes run workloads as UID 1000. To install the example APK packages,
-run the command below on the Mac as the sandbox owner. Replace `feature` with
-the sandbox name.
+New sandboxes run workloads as UID 1000 by default. Run the APK command for
+your host from the sandbox owner's account. Replace `feature` with the sandbox
+name.
 
 ```sh
+# Linux
+podman --remote=false exec --user 0 feature apk add build-base openssl-dev
+
+# macOS
 container exec --user 0 feature apk add build-base openssl-dev
 ```
 
-In a root sandbox created with `--no-nested-containers`, you can run
+On macOS, in a root sandbox created with `--no-nested-containers`, you can run
 `mise bootstrap packages apply --manager apk` from the trusted repository to
 apply its `[bootstrap.packages]`. The APK manager uses the guest's configured
 Wolfi repositories, so package names must match Wolfi. Guest packages survive stop and start. When you delete the guest, it loses those packages but keeps files in shared host folders.
@@ -56,8 +60,9 @@ Prebuilt tools often need no compiler. Source builds and native extensions need 
 
 ## Find packages
 
-To refresh the guest catalogue, run `container exec --user 0 feature apk update`
-from the Mac. Search it inside the guest before adding dependencies:
+To refresh the guest catalogue, use the command for your host above with
+`apk update` in place of `apk add build-base openssl-dev`.
+Search inside the guest before adding packages:
 
 ```sh
 apk search 'go-*'

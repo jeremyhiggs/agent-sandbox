@@ -20,19 +20,21 @@ them deliberately; launching a sandbox does not update them. See [lock inputs](#
 
 Check the archive hash before running any host native tool. Never pipe a mutable remote installer into a shell. Mise uses Aube to install npm tools with frozen graphs and hash checks. CI checks the Mise binary's SHA-256 before it runs. It installs tools in a fresh folder with no cache.
 
-Podman comes from the Wolfi lock. The base image extracts the pasta executable
-from the verified Debian archive without installing a Debian package. The build checks the wheels for Podman Compose and python-dotenv, then unpacks them. It runs no install hooks. PyYAML comes from the Wolfi lock.
+Guest Podman comes from the Wolfi lock. The build checks the SHA-256 of the
+`passt` archive from Debian Snapshot and extracts the pasta executable.
+The build checks the wheels for Podman Compose and python-dotenv, then unpacks
+them. It runs no install hooks. PyYAML comes from the Wolfi lock.
 
 `pnpm-workspace.yaml` applies to the root and all four image profiles. It disables
 package lifecycle scripts, rejects exotic transitive sources and trust
 downgrades, requires publication metadata and a seven-day release cooldown, and
 verifies store integrity. Frozen installs still enforce these rules. Each profile has its own graph. A root install does not install the profiles.
 
-## Dockerfile and Apple container builds
+## Image builds
 
-Both engines use the same Dockerfile. The host runs apko for its own architecture
-and prepares one locked OS filesystem. Each CI architecture uses a matching
-native runner.
+The same Dockerfile works with Podman, Apple Container and Docker. Apko
+runs on the host. It builds one locked OS layer for the host CPU. CI uses
+a native runner for each CPU.
 
 Apko writes an OCI layout in a private temp folder and keeps SPDX SBOMs under `.artifacts/apko/sbom/`. The build script writes the one OS layer to a gzip archive named by its digest. It publishes the file with an atomic rename. Builds use their own work folders. A batch build reuses the archive for each profile.
 
@@ -50,11 +52,11 @@ Refresh locks only to change dependencies. For normal setup, use `mise install` 
 
 ### Host tools
 
-After changing `[tools]` versions in `mise.toml`, regenerate the lock and npm
-sidecars, then review their diff:
+After changing a host pin in `mise.toml`, refresh that tool's platform locks.
+These commands refresh the apko pin and verify the new lock.
 
 ```sh
-mise lock --upgrade --platform linux-x64,linux-arm64,macos-arm64
+mise lock --platform linux-x64,linux-arm64,macos-arm64 apko
 mise install
 mise run fmt
 mise run image:versions:bump
@@ -81,7 +83,7 @@ and committed lock without resolving new versions.
 
 ### Image tools and Chrome
 
-If you change `IMAGE_*` pins in `mise.toml`, run:
+Use this sequence after changing pnpm, hc or the Node-based agent tools.
 
 ```sh
 mise run lock:tools
@@ -126,23 +128,38 @@ image is absent, the next launch builds it. Existing sandboxes keep their images
 `mise run audit` checks the root and image pnpm graphs with pnpm audit.
 It checks pinned Mise tools against OSV, scans the repository with Trivy and
 checks Chrome advisories.
-`mise run scan` scans all built profiles.
-Build first. See [image check commands](verification.md#image-checks) for Docker
-and Apple Container variants.
+`mise run scan` scans all built profiles with your host's local runtime.
+Build first. See the [image check commands](verification.md#image-checks).
 
 Findings at Moderate or Medium and above fail, even without a fix. Image scans also block High and Critical secret findings. The table shows the approved Trivy exception in `.trivyignore.yaml`.
 
-| Field    | Scope                                                                                      |
-| -------- | ------------------------------------------------------------------------------------------ |
-| Advisory | [CVE-2026-112366 / GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) |
-| Package  | `picomatch@4.0.7`, bundled in the image's pnpm 12.25.1                                     |
-| Path     | `opt/pnpm/dist/node_modules/picomatch/package.json`                                        |
-| Expiry   | 2026-12-18                                                                                 |
+| Field    | Scope                                                               |
+| -------- | ------------------------------------------------------------------- |
+| Advisory | [CVE-2026-112366](https://nvd.nist.gov/vuln/detail/cve-2026-112366) |
+| Package  | `picomatch@4.0.7`, bundled in the image's pnpm 12.25.1              |
+| Path     | `opt/pnpm/dist/node_modules/picomatch/package.json`                 |
+| Expiry   | 2026-12-18                                                          |
 
 Keep the exception scoped to this bundled package and path. Remove it when a
 fixed pnpm distribution is available; do not silently extend it or ignore
 all unfixed findings. Complete reports keep suppressed and lower-severity
 findings. CI keeps reports and SBOMs. See [where to find them](verification.md#reports-and-scan-coverage).
+
+### Known dependency issues
+
+- The pnpm `12.29.0` Linux x86_64 archive also bundles `picomatch@4.0.7`.
+  The image exception for CVE-2026-112366 expires on December 18, 2026.
+- Host gh 2.107.0 and apko 1.5.15 link `golang.org/x/net` v0.63.0.
+  Version v0.64.0 fixes [hostname processing](https://pkg.go.dev/vuln/GO-2026-7051)
+  and [HTTP/2 trailer handling](https://pkg.go.dev/vuln/GO-2026-7052).
+  The release script uses gh with GitHub. Local and CI image builds use apko
+  with the locked Wolfi repository. Both act as clients. Keep the recipe and
+  lock under review because a malicious hostname can consume CPU.
+  The Wolfi guest packages for gh and Git LFS include the fixes.
+  Mise audits tool versions. Check the Go modules in the host binaries
+  with Trivy via `mise run audit:host-tools`.
+- The host tool audit reports the macOS FFmpeg pin as unchecked because OSV
+  lacks coverage for its Conda package.
 
 Hashes show that files match their pins. They do not prove that files lack flaws. Trivy does not cover every native download or Chrome fix. The Chrome audit reads Google's Linux desktop stable release notes. It fails on newer fixes at Medium or higher. It cannot match fixes with no public severity rating.
 
