@@ -36,7 +36,14 @@ Replace `TERMINAL_ID` with the actual ID. For a non-default core, use the same
 `--herdr` creates a dedicated app space without changing the selected space.
 New terminals join that space in separate tabs. Use the wrapper's `stop`, `start`
 and `delete` commands: they remove or restore host registration and the sandbox's
-app space. Calling Apple's CLI directly bypasses that cleanup.
+app space. Calling the container runtime directly bypasses that cleanup.
+
+On Linux, hc connects by Podman container ID. A new guest with the same
+name cannot inherit that connection. If Core cannot remove the registration,
+the launcher keeps the guest. Restore Core access and retry the command.
+If you already removed the guest outside the launcher, run `hc machine ls --json`
+in the original Core session. Check that the target contains the old container
+ID before you run `hc machine rm worker`. Replace `worker` with the machine name.
 
 ## Report to the host parent
 
@@ -56,7 +63,8 @@ address returned by hc. A bare terminal ID addresses the guest's core instead.
 Confirm receipt of the initial readiness message before assigning expensive work.
 Guest terminals keep running if their host parent exits.
 
-Transport uses `container exec` through hc's machine connection. It needs no SSH
+The hc connection uses `podman --remote=false exec` on Linux and
+`container exec` on macOS. It needs no SSH
 server, mounted host socket or shared host hc state.
 
 ## Choose a core, space or tab

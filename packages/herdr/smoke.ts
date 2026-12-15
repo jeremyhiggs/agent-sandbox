@@ -192,13 +192,19 @@ try {
   ]);
   const labels = smokeGuest(name)!.labels;
   if (!before) {
-    const registered = () =>
+    const id = execFileSync(
+      "podman",
+      ["--remote=false", "container", "inspect", "--format", "{{.Id}}", name],
+      options,
+    ).trim();
+    assert.match(id, /^[a-f0-9]{64}$/);
+    const registration = () =>
       JSON.parse(
         execFileSync(hc, ["machine", "ls", "--json"], options),
-      ).machines.some((machine: { name: string }) => machine.name === name);
-    assert.ok(registered());
+      ).machines.find((machine: { name: string }) => machine.name === name);
+    assert.ok(registration().target.includes(id));
     cli(["stop", "--name", name]);
-    assert.ok(!registered());
+    assert.equal(registration(), undefined);
     cli([
       "start",
       "--name",
@@ -209,9 +215,9 @@ try {
       "--exec",
       "bash",
     ]);
-    assert.ok(registered());
+    assert.ok(registration().target.includes(id));
     cli(["delete", "--name", name]);
-    assert.ok(!registered());
+    assert.equal(registration(), undefined);
     console.log(
       "Herdr Core registration, terminal launch, stop, restart and deletion passed",
     );

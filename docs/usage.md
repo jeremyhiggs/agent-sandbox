@@ -43,7 +43,12 @@ case "$(uname -sm)" in
   *) exit 1 ;;
 esac
 name="agent-sandbox-0.4.0-$target"
-awk -v file="$name.tar.gz" '$2 == file' SHA256SUMS | shasum -a 256 -c - &&
+awk -v file="$name.tar.gz" '$2 == file' SHA256SUMS |
+  if [ "$target" = linux-x64 ]; then
+    sha256sum -c -
+  else
+    shasum -a 256 -c -
+  fi &&
   tar -xzf "$name.tar.gz" &&
   "./$name/agent-sandbox" --version
 ```

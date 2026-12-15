@@ -37,6 +37,7 @@ import {
   HERDR_LABEL,
   hcTransport,
   hostHC,
+  PODMAN_LABEL,
   registerSandbox,
   SPACE_LABEL,
   TAB_LABEL,
@@ -560,6 +561,24 @@ function inspectSandbox(name: string): Sandbox & { autoRemove: boolean } {
 }
 
 function prepareDirectories(id: string, nested: boolean, paths: string[] = []) {
+  if (nested && podman) {
+    try {
+      // Open TUN as the workload user before the root setup step.
+      guest(
+        "exec",
+        id,
+        "node",
+        "-e",
+        'require("node:fs").openSync(process.argv[1], "r+")',
+        "/dev/net/tun",
+      );
+    } catch (cause) {
+      throw new Error(
+        "Nested Podman needs guest read/write access to /dev/net/tun. Check device permissions and SELinux policy or use --no-nested-containers.",
+        { cause },
+      );
+    }
+  }
   // Linux lends the inner guest IDs above 1000 and shares the outer
   // guest hostname. Only the runtime tmpfs needs setup again on restart.
   let setup = "";
@@ -594,6 +613,10 @@ export function createSandbox(options: Options): Sandbox {
     options["mount-git"] !== undefined
       ? checkoutRoot(resolve(options["mount-git"]))
       : undefined;
+  if (checkout?.endsWith("/*"))
+    throw new Error(
+      "Git treats this checkout path as a safe.directory wildcard",
+    );
   const workdir = checkout ?? "/workspace";
   const home = realpathSync(options.home ?? homedir());
   const mounts = mountPlan(checkout, home, options);
@@ -690,6 +713,15 @@ export function createSandbox(options: Options): Sandbox {
   if (options.dns || !podman) args.push("--dns", options.dns ?? DEFAULT_DNS);
   if (podman)
     args.push("--userns", "keep-id:uid=1000,gid=1000", "--user", "1000:1000");
+  if (podman && checkout)
+    args.push(
+      "--env",
+      "GIT_CONFIG_COUNT=1",
+      "--env",
+      "GIT_CONFIG_KEY_0=safe.directory",
+      "--env",
+      `GIT_CONFIG_VALUE_0=${checkout}`,
+    );
   if (!options.rex) args.push("--env", "HC_SOCKET=/tmp/agent-hc.sock");
   if (agyAuth) args.push("--env", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true");
   if (nested) {
@@ -777,7 +809,8 @@ export function createSandbox(options: Options): Sandbox {
     labels[CORE_SOCKET_LABEL] = options["hc-session"]
       ? ""
       : (process.env.HC_SOCKET ?? "");
-    labels[VIA_LABEL] = hcTransport(name, container);
+    if (podman) labels[PODMAN_LABEL] = container;
+    else labels[VIA_LABEL] = hcTransport(name, container);
     labels[SPACE_LABEL] = options.herdr ? `sp${randomUUID().slice(0, 8)}` : "";
     labels[TAB_LABEL] = "";
   }
@@ -826,7 +859,7 @@ export function createSandbox(options: Options): Sandbox {
         "safe.directory",
         checkout,
       );
-    registerSandbox(name, labels);
+    registerSandbox(name, target, labels);
   } catch (error) {
     try {
       if (target) removeGuest(target, true);
@@ -853,16 +886,19 @@ function removeGuest(id: string, cleanup = false) {
 export function stop(name: string, remove = false): void {
   if (podman) ensureRootlessPodman();
   const { id, labels, autoRemove } = inspectSandbox(name);
+  // Keep the Core session and socket labels available if cleanup needs a retry.
+  if (podman && labels[HERDR_LABEL] === "true")
+    unregisterSandbox(name, id, labels);
   try {
     const rex = rexSession(labels);
     if (rex) {
       if (remove || labels[REX_AUTO_REMOVE_LABEL] === "true")
         deleteRexSession(rex);
     } else if (
-      labels[HERDR_LABEL] === "true" ||
-      (!podman && labels[LEGACY_LABEL] === "true")
+      !podman &&
+      (labels[HERDR_LABEL] === "true" || labels[LEGACY_LABEL] === "true")
     ) {
-      unregisterSandbox(name, labels);
+      unregisterSandbox(name, id, labels);
     }
   } finally {
     if (remove) removeGuest(id);
@@ -1712,7 +1748,7 @@ Notes:
       guest("start", sandbox.id);
       if (sandbox.labels[NESTED_LABEL] === "true")
         prepareDirectories(sandbox.id, true);
-      registerSandbox(name, sandbox.labels);
+      registerSandbox(name, sandbox.id, sandbox.labels);
     }
     const result = await workload(name, argv, options, custom, sandbox);
     respond(

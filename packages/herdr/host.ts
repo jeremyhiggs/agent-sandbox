@@ -7,6 +7,7 @@ export const HERDR_LABEL = "dev.agent-container.herdr";
 export const CORE_LABEL = "dev.agent-container.hc-session";
 export const CORE_SOCKET_LABEL = "dev.agent-container.hc-socket";
 export const VIA_LABEL = "dev.agent-container.hc-via";
+export const PODMAN_LABEL = "dev.agent-container.hc-podman";
 export const SPACE_LABEL = "dev.agent-container.herdr-space";
 export const TAB_LABEL = "dev.agent-container.herdr-tab";
 
@@ -28,25 +29,51 @@ export function hostHC(labels: Labels, args: string[]): string {
   });
 }
 
-export function registerSandbox(name: string, labels: Labels): void {
+function transport(id: string, labels: Labels): string {
+  if (localEngine() === "podman") return hcTransport(id, labels[PODMAN_LABEL]);
+  return labels[VIA_LABEL] || hcTransport(id);
+}
+
+function legacyTransport(machine: Machine, labels: Labels): boolean {
+  return (
+    localEngine() === "podman" &&
+    !labels[PODMAN_LABEL] &&
+    !!labels[VIA_LABEL] &&
+    sameTransport(machine, labels[VIA_LABEL])
+  );
+}
+
+export function registerSandbox(
+  name: string,
+  id: string,
+  labels: Labels,
+): void {
   if (labels[HERDR_LABEL] !== "true") return;
   executable("hc");
   const existing = findMachine(name, labels);
-  const via = labels[VIA_LABEL] || hcTransport(name);
+  const via = transport(id, labels);
   if (existing) {
     if (sameTransport(existing, via)) return;
-    throw new Error(
-      `hc machine name already exists with another transport: ${name}`,
-    );
+    if (!legacyTransport(existing, labels))
+      throw new Error(
+        `hc machine name already exists with another transport: ${name}`,
+      );
+    hostHC(labels, ["machine", "rm", name]);
   }
   hostHC(labels, ["machine", "add", "--name", name, "--via", via]);
 }
 
-export function unregisterSandbox(name: string, labels: Labels): void {
+export function unregisterSandbox(
+  name: string,
+  id: string,
+  labels: Labels,
+): void {
   const existing = findMachine(name, labels);
   if (!existing) return;
-  const via = labels[VIA_LABEL] || hcTransport(name);
-  if (!sameTransport(existing, via))
+  if (
+    !sameTransport(existing, transport(id, labels)) &&
+    !legacyTransport(existing, labels)
+  )
     throw new Error(`Refusing to remove a different hc transport: ${name}`);
   hostHC(labels, ["machine", "rm", name]);
 }
@@ -59,12 +86,12 @@ function findMachine(name: string, labels: Labels): Machine | undefined {
 }
 
 export function hcTransport(
-  name: string,
+  id: string,
   container = executable(localEngine()),
 ): string {
   return [
     container,
-    ...engineArgs(localEngine(), ["exec", "-i", name, "sh", "-c"]),
+    ...engineArgs(localEngine(), ["exec", "-i", id, "sh", "-c"]),
   ]
     .map(quote)
     .join(" ");

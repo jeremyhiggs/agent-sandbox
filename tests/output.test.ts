@@ -1481,6 +1481,7 @@ if (action === 'create') console.log('${id}');
 if (action === 'start' && process.env.PODMAN_TEST_START_FAIL) process.exit(125);
 if (action === 'stop' && process.env.PODMAN_TEST_STOP_FAIL) process.exit(125);
 if (action === 'rm' && process.env.PODMAN_TEST_REMOVE_FAIL) process.exit(17);
+if (action === 'exec' && args.includes('/dev/net/tun') && process.env.PODMAN_TEST_TUN_DENIED) process.exit(1);
 if (action === 'container') console.log(JSON.stringify([{
   Id: '${id}', Name: process.env.PODMAN_TEST_NAME || 'json-test',
   HostConfig: {AutoRemove: process.env.PODMAN_TEST_AUTO_REMOVE === 'true'},
@@ -1555,9 +1556,115 @@ test("Podman creation uses local keep-id and removes the created ID when start f
     ]);
   }));
 
+test("Podman checks TUN as the workload user and cleans up on denial", () =>
+  fixture((root, env) => {
+    const { id, calls } = mockPodman(env);
+    env.PODMAN_TEST_TUN_DENIED = "true";
+    const result = invoke(
+      [
+        "run",
+        "--name",
+        "json-test",
+        "--home",
+        root,
+        "--image",
+        "fixture:1",
+        "--json",
+        "--exec",
+        "true",
+      ],
+      env,
+    );
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(
+      JSON.parse(result.stdout).error.message,
+      /read\/write access to \/dev\/net\/tun.*--no-nested-containers/,
+    );
+    const probe = calls().find((call) => call[1] === "exec")!;
+    assert.deepEqual(probe.slice(0, 3), ["--remote=false", "exec", id]);
+    assert.deepEqual(calls().at(-1), [
+      "--remote=false",
+      "rm",
+      "--force",
+      "--ignore",
+      id,
+    ]);
+  }));
+
+test("Podman trusts only the shared checkout in the guest's Git config", () =>
+  fixture((root, env) => {
+    const { calls } = mockPodman(env);
+    const checkout = join(root, "shared checkout");
+    const home = join(root, "guest");
+    mkdirSync(home);
+    execFileSync("git", ["init", "-q", checkout]);
+    const result = invoke(
+      [
+        "run",
+        "--name",
+        "json-test",
+        "--home",
+        home,
+        "--image",
+        "fixture:1",
+        "--mount-git",
+        checkout,
+        "--exec",
+        "true",
+      ],
+      env,
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const [, create] = calls();
+    const gitEnv: NodeJS.ProcessEnv = {
+      HOME: home,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
+      PATH: process.env.PATH,
+    };
+    const status = (dir: string) =>
+      spawnSync("git", ["-C", dir, "status", "--porcelain"], { env: gitEnv });
+    assert.equal(status(checkout).status, 128);
+    for (const [index, arg] of create.entries()) {
+      if (create[index - 1] !== "--env" || !arg.startsWith("GIT_CONFIG_"))
+        continue;
+      const separator = arg.indexOf("=");
+      gitEnv[arg.slice(0, separator)] = arg.slice(separator + 1);
+    }
+    assert.equal(status(checkout).status, 0);
+    const other = join(root, "other");
+    execFileSync("git", ["init", "-q", other]);
+    assert.equal(status(other).status, 128);
+  }));
+
+test("Podman rejects checkout names that Git interprets as a trust wildcard", () =>
+  fixture((root, env) => {
+    const { calls } = mockPodman(env);
+    const checkout = join(root, "*");
+    execFileSync("git", ["init", "-q", checkout]);
+    const result = invoke(
+      [
+        "run",
+        "--name",
+        "json-test",
+        "--home",
+        root,
+        "--mount-git",
+        checkout,
+        "--exec",
+        "true",
+      ],
+      env,
+    );
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /safe.directory wildcard/);
+    assert.deepEqual(calls(), []);
+  }));
+
 test("opting out of nesting keeps Podman defaults and checkout ownership", () =>
   fixture((root, env) => {
     const { calls } = mockPodman(env);
+    env.PODMAN_TEST_TUN_DENIED = "true";
     const result = invoke(
       [
         "run",
@@ -1576,6 +1683,7 @@ test("opting out of nesting keeps Podman defaults and checkout ownership", () =>
     assert.equal(result.status, 0, result.stderr);
     const [, create] = calls();
     assert.ok(create.includes("keep-id:uid=1000,gid=1000"));
+    assert.ok(!create.some((arg) => arg.startsWith("GIT_CONFIG_")));
     for (const arg of [
       "--device",
       "--security-opt",
@@ -1682,6 +1790,82 @@ test("Podman rejects foreign names, legacy labels and a non-rootless engine", ()
     });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(calls().at(-1), ["--remote=false", "rm", "--force", id]);
+  }));
+
+test("Podman keeps the guest until Herdr Core removes its exact registration", () =>
+  fixture((root, env) => {
+    const { id, calls } = mockPodman(env);
+    const engine = join(root, "bin", "podman");
+    env.PODMAN_TEST_LABELS = JSON.stringify({
+      "dev.agent-container.managed": "true",
+      "dev.agent-container.herdr": "true",
+      "dev.agent-container.hc-podman": engine,
+      "dev.agent-container.hc-session": "original-core",
+    });
+    env.PODMAN_TEST_AUTO_REMOVE = "true";
+    writeFileSync(
+      join(root, "bin", "hc"),
+      `#!${process.execPath}
+const args = process.argv.slice(2);
+if (process.env.HC_SESSION !== 'original-core') process.exit(99);
+if (args[1] === 'ls') console.log(JSON.stringify({machines: [{name:'json-test', via:true, target:process.env.TEST_TARGET}]}));
+else if (args[1] === 'rm') process.exit(process.env.TEST_CORE_DOWN ? 17 : 0);
+else process.exit(98);
+`,
+      { mode: 0o755 },
+    );
+    const command = (verb: string) =>
+      invoke([verb, "--name", "json-test", "--json"], env);
+    const via = (target: string) =>
+      `'${engine}' '--remote=false' 'exec' '-i' '${target}' 'sh' '-c'`;
+    env.TEST_TARGET = via("json-test");
+    assert.match(
+      command("delete").stdout,
+      /Refusing to remove a different hc transport/,
+    );
+    env.TEST_TARGET = via(id);
+    env.TEST_CORE_DOWN = "true";
+    assert.equal(command("delete").status, 17);
+    assert.equal(command("stop").status, 17);
+    assert.ok(!calls().some((call) => ["rm", "stop"].includes(call[1])));
+    delete env.TEST_CORE_DOWN;
+    assert.equal(command("delete").status, 0);
+    assert.deepEqual(calls().at(-1), ["--remote=false", "rm", "--force", id]);
+  }));
+
+test("Podman restart migrates only the saved legacy Herdr registration", () =>
+  fixture((root, env) => {
+    const { id, calls } = mockPodman(env);
+    const via = (target: string) =>
+      `'${join(root, "bin", "podman")}' '--remote=false' 'exec' '-i' '${target}' 'sh' '-c'`;
+    env.PODMAN_TEST_LABELS = JSON.stringify({
+      "dev.agent-container.managed": "true",
+      "dev.agent-container.herdr": "true",
+      "dev.agent-container.hc-via": via("json-test"),
+    });
+    writeFileSync(
+      join(root, "bin", "hc"),
+      `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[1] === 'ls') console.log(JSON.stringify({machines:[{name:'json-test',via:true,target:process.env.TEST_TARGET}]}));
+else require('node:fs').appendFileSync(process.env.JSON_TEST_LOG, JSON.stringify(args) + '\\n');
+`,
+      { mode: 0o755 },
+    );
+    const start = (target: string) =>
+      invoke(["start", "--name", "json-test", "--exec", "true"], {
+        ...env,
+        TEST_TARGET: via(target),
+      });
+    const edits = () => calls().filter(([cmd]) => cmd === "machine");
+    assert.equal(start("different").status, 1);
+    assert.deepEqual(edits(), []);
+    const result = start("json-test");
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(edits(), [
+      ["machine", "rm", "json-test"],
+      ["machine", "add", "--name", "json-test", "--via", via(id)],
+    ]);
   }));
 
 test("failed Herdr registration deletes only its new container and preserves existing machines", () =>

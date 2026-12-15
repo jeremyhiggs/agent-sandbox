@@ -213,6 +213,7 @@ run = "node scripts/check-package.ts --live"
 [tasks."test:smoke:cli"]
 description = "Exercise the local runtime, persistent lifecycle, terminals and opt-in mounts"
 run = """
+#!/bin/sh
 if [ "$(uname -s)" = Linux ]; then
   exec node packages/cli/src/smoke-podman.ts "$@"
 fi
