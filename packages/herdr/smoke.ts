@@ -59,11 +59,12 @@ const overrides = {
   HERDR_APP_HOME: appHome,
   HC_SESSION: "sandbox-smoke",
   HC_SOCKET: socket,
+  XDG_CONFIG_HOME: join(root, "config"),
+  XDG_STATE_HOME: join(root, "state"),
+  // Rootless Podman needs the host image store and runtime directory.
   ...(process.platform === "darwin"
     ? {
-        XDG_CONFIG_HOME: join(root, "config"),
         XDG_DATA_HOME: join(root, "data"),
-        XDG_STATE_HOME: join(root, "state"),
         XDG_RUNTIME_DIR: runtime,
       }
     : {}),
@@ -110,6 +111,17 @@ try {
     JSON.stringify({ "frame.welcomed": "skipped" }),
   );
   execFileSync(hc, ["server", "start"], options);
+  if (process.platform === "linux")
+    assert.ok(
+      existsSync(
+        join(
+          overrides.XDG_STATE_HOME,
+          "herdr-core",
+          overrides.HC_SESSION,
+          "core.json",
+        ),
+      ),
+    );
   assert.equal(smokeGuest(name), undefined);
   let before;
   if (process.platform === "darwin") {
