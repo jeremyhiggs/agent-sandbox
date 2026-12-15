@@ -1,6 +1,7 @@
 # File sharing and authentication
 
-Host file access and credential sharing are opt-in.
+The CLI shares no host files or logins by default. Choose what to share
+when you create a sandbox. The Rex palette uses your host login by default.
 
 ## Available mounts
 
@@ -11,8 +12,10 @@ Host file access and credential sharing are opt-in.
 | `--mount-skills`                        | Read-only `~/.agents/skills` and approved direct symlink targets                 |
 | `--volume SOURCE:TARGET:ro\|rw` or `-v` | An existing directory at a chosen guest path; repeat for each directory          |
 
-These options are independent of agent selection. Without them, the guest gets no host checkout, Git metadata, login, agent state or skills. `--home PATH`
-selects the state/skills source; it does not share that whole directory.
+Choose mounts separately from the agent. Use `--home PATH` to choose where
+the CLI looks for host state and skills. The guest gets only the files
+you share. This example gives Codex a writable checkout, a read-only login
+and two folders with different access modes.
 
 ```sh
 agent-sandbox run --name feature --agent codex --mount-git --mount-codex-auth \
@@ -20,7 +23,16 @@ agent-sandbox run --name feature --agent codex --mount-git --mount-codex-auth \
   --volume "$HOME/Documents/sandbox-output:/output:rw"
 ```
 
-The launcher prints each mount's source, target and mode before startup. It sets mounts at creation. `shell` and `start` reuse them.
+Check the source, target and mode the launcher prints for each mount.
+`shell` and `start` reuse the mounts you chose at creation.
+
+On Linux, Podman maps the guest user to your host UID and primary GID.
+The guest does not inherit your other groups. Check that your user or
+primary group can read each source and write to each writable share.
+
+Podman keeps host file modes and SELinux labels. On hosts that enforce
+SELinux, label each source for the access the guest needs before launch.
+See the [Linux mount requirements](usage.md#linux-x86_64).
 
 ### Directory rules
 

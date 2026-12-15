@@ -11,7 +11,11 @@ export const CLI_ENTRY = join(CLI_DIR, "src", "sandbox.ts");
 export const PACKAGED = existsSync(join(ROOT, ".agent-sandbox-release"));
 export const BUILD_ARTIFACTS = PACKAGED
   ? join(
-      process.env.XDG_CACHE_HOME || join(homedir(), "Library", "Caches"),
+      process.env.XDG_CACHE_HOME ||
+        join(
+          homedir(),
+          process.platform === "darwin" ? "Library/Caches" : ".cache",
+        ),
       "agent-sandbox",
       "build",
     )

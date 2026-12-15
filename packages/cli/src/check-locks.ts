@@ -139,7 +139,7 @@ for (const arch of ["arm64", "amd64"]) {
     "Duplicate package in native lockfile",
   );
   for (const [name, tool] of [
-    ["nodejs-24", "NODE"],
+    ["nodejs-26", "NODE"],
     ["gh", "GH"],
   ])
     assert.ok(

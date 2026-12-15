@@ -79,7 +79,7 @@ async function verifyHTTP(hostPort: number, guestPort: number) {
         sentinel,
       );
       console.log(
-        `Guest ${guestURL} and macOS ${hostURL} both returned the build sentinel`,
+        `Guest ${guestURL} and host ${hostURL} both returned the build sentinel`,
       );
       return;
     } catch (error) {
@@ -92,7 +92,7 @@ async function verifyHTTP(hostPort: number, guestPort: number) {
 const fixture = String.raw`
 set -eu
 cat > Dockerfile <<'EOF'
-FROM docker.io/library/alpine@sha256:5dda816445facf5f7282dc7689a333278834c74265ba25db2e2eb90509e3a9dd
+FROM docker.io/library/alpine@sha256:${process.arch === "x64" ? "644c1ad8fc45cc581ab1b5ea7ec1bebc9b037fd4801ad697ca124deb3f9c9332" : "5dda816445facf5f7282dc7689a333278834c74265ba25db2e2eb90509e3a9dd"}
 RUN mkdir /www && printf '%s\n' '${sentinel}' > /www/index.html
 COPY serve /www/serve
 CMD ["nc", "-lk", "-p", "8080", "-e", "/www/serve"]
@@ -199,7 +199,7 @@ try {
       "--format",
       "{{.Host.Security.Rootless}} {{.Store.GraphDriverName}}",
     ),
-    "true overlay",
+    process.platform === "linux" ? "true vfs" : "true overlay",
   );
   console.log(sandbox(["shell", "--exec", "sh", "-s"], fixture));
   assert.equal(

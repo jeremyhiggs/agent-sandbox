@@ -1,7 +1,8 @@
 # Base image
 
-Agent sandbox uses Wolfi Linux for every image. Use mise for language tools
-and APK for system libraries, compilers and headers. See [locks](reproducibility.md) and [checks](verification.md) for how we build and test the images.
+All five profiles use Wolfi Linux. In the guest, use Mise for language
+tools and APK for system libraries, compilers and headers.
+See how we [pin dependencies](reproducibility.md) and [test images](verification.md).
 
 ## Why Wolfi
 
@@ -38,26 +39,35 @@ mise install
 mise run versions
 ```
 
-New sandboxes run workloads as UID 1000. To install the example APK packages,
-run the command below on the Mac as the sandbox owner. Replace `feature` with
-the sandbox name.
+By default, guest processes run as UID 1000. To install system packages,
+run the command for your host from the account that owns the sandbox.
+Replace `feature` with your sandbox name. The command runs APK as root
+inside the guest.
 
 ```sh
+# Linux
+podman --remote=false exec --user 0 feature apk add build-base openssl-dev
+
+# macOS
 container exec --user 0 feature apk add build-base openssl-dev
 ```
 
-In a root sandbox created with `--no-nested-containers`, you can run
-`mise bootstrap packages apply --manager apk` from the trusted repository to
-apply its `[bootstrap.packages]`. The APK manager uses the guest's configured
-Wolfi repositories, so package names must match Wolfi. Guest packages survive stop and start. When you delete the guest, it loses those packages but keeps files in shared host folders.
+On macOS, a root sandbox created with `--no-nested-containers` can apply
+`[bootstrap.packages]` from a trusted repo. In that repo, run
+`mise bootstrap packages apply --manager apk`. Use package names from the
+guest’s Wolfi repositories.
+
+Installed packages survive a restart. Deleting the guest removes those
+packages and leaves shared host files in place.
 
 Mise uses its own [tool backends](https://mise.jdx.dev/dev-tools/backends/).
 Prebuilt tools often need no compiler. Source builds and native extensions need the right headers and libraries. See how Mise [uses APK](https://mise.jdx.dev/bootstrap/packages/apk.html) and [installs Python](https://mise.jdx.dev/lang/python.html#how-mise-installs-python).
 
 ## Find packages
 
-To refresh the guest catalogue, run `container exec --user 0 feature apk update`
-from the Mac. Search it inside the guest before adding dependencies:
+To refresh the package list, replace `apk add build-base openssl-dev` with
+`apk update` in the host command above. Search for packages in the guest
+before you install them.
 
 ```sh
 apk search 'go-*'

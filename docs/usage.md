@@ -14,31 +14,47 @@ For a quick start, see the [README](../README.md). For host access, see
 
 ## Installation
 
-Install the macOS arm64 release using global Mise:
+Use global Mise to install the CLI on Linux x86_64 or Apple silicon.
+On Linux, [set up rootless Podman](#linux-x86_64) first.
 
 ```sh
 mise use -g github:jeremyhiggs/agent-sandbox@0.4.0
 mise x -- agent-sandbox --version
 ```
 
-Activate Mise or add its shims to `PATH`. To switch versions, run `mise use -g`
-with the desired version and repeat palette registration.
+Activate Mise or add its shims to `PATH`. To switch versions, run
+`mise use -g` with the version you want. Register your palettes again.
 
-Mise keeps the binary and its assets together. The binary includes Node.js and the CLI. Commands that need the container tools use the release's locked Mise config. They keep your working folder. Builds write to `~/Library/Caches/agent-sandbox/build`.
+Mise keeps the CLI and its image assets together. The CLI includes Node.js.
+It runs container tools with the release’s locked Mise config and keeps
+your working directory. On macOS, builds use `~/Library/Caches/agent-sandbox/build`.
 
 ### Manual release installation
 
-Get the macOS arm64 archive and `SHA256SUMS` from [GitHub Releases](https://github.com/jeremyhiggs/agent-sandbox/releases). Both must have the same version. Check the hash before you unpack or run it:
+Download the archive for your host and `SHA256SUMS` from the same
+[GitHub release](https://github.com/jeremyhiggs/agent-sandbox/releases).
+The manifest covers both platforms. Run these commands in the download
+folder to check your archive before you unpack it.
 
 ```sh
-shasum -a 256 -c SHA256SUMS
-tar -xzf agent-sandbox-0.4.0-macos-arm64.tar.gz
-./agent-sandbox-0.4.0-macos-arm64/agent-sandbox --version
+case "$(uname -sm)" in
+  "Darwin arm64") target=macos-arm64 ;;
+  "Linux x86_64") target=linux-x64 ;;
+  *) exit 1 ;;
+esac
+name="agent-sandbox-0.4.0-$target"
+awk -v file="$name.tar.gz" '$2 == file' SHA256SUMS |
+  if [ "$target" = linux-x64 ]; then
+    sha256sum -c -
+  else
+    shasum -a 256 -c -
+  fi &&
+  tar -xzf "$name.tar.gz" &&
+  "./$name/agent-sandbox" --version
 ```
 
 Keep the extracted directory together. Add it to `PATH` or use the executable's
-absolute path. You still need Mise and Git. Install on the Apple silicon Mac
-running the sandboxes. Remote-host provisioning is not supported.
+absolute path. Install Mise and Git on the host that runs the sandboxes.
 
 ### Build from source for development
 
@@ -51,8 +67,44 @@ mise run setup
 mise run package
 ```
 
-The archive and `SHA256SUMS` are in `.artifacts/release/`. Follow the manual
-installation steps above. Use `mise run test:package` to verify it.
+Find the archive and `SHA256SUMS` in `.artifacts/release/`. Follow the install
+steps for your host. Use `mise run test:package` to check the archive.
+
+### Linux x86_64
+
+Install Git, Mise 2026.11.12 or later, and Podman on the host.
+Use a regular account with subordinate UID and GID ranges in `/etc/subuid`
+and `/etc/subgid`. The host needs rootless networking and cgroup v2
+resource controls. For nested containers, allow access to `/dev/net/tun` and allocate at least 65,536 subordinate IDs of each kind. Check that your SELinux policy allows access to the device. If you cannot meet these requirements, use `--no-nested-containers`.
+
+Check that Podman runs as your user.
+
+```sh
+podman --remote=false info --format '{{.Host.Security.Rootless}}'
+```
+
+Once the command prints `true`, [install the release](#installation)
+or [build from source](#build-from-source-for-development).
+Keep the build files with the executable. The CLI caches builds in
+`$XDG_CACHE_HOME/agent-sandbox/build` or `~/.cache/agent-sandbox/build`.
+
+The CLI always uses local Podman, even if you set a remote connection.
+By default, hc runs terminals in the guest. See [how to share a file-backed login](sharing.md).
+
+**Check mount access before launch.** Podman maps guest UID and GID 1000
+to your host UID and primary GID. The guest does not inherit your other
+groups. Choose paths your user or primary group can access.
+
+The launcher preserves file modes and SELinux labels. On hosts that enforce
+SELinux, check that each label lets the guest read the source. Writable
+mounts also need a label that allows writes. Include the linked worktree’s
+common Git directory and shared login files in these checks. Use dedicated
+folders and ask your host administrator about local policy.
+See [Podman volume labeling](https://docs.podman.io/en/stable/markdown/podman-run.1.html#volume-v-source-volume-host-dir-container-dir-options).
+
+**Install tools in the guest.** Review the checkout’s Mise config first.
+If you trust it, run `mise trust` and `mise install --locked` in the guest.
+Mise installs the pinned tools. They survive a sandbox restart.
 
 ## Command palettes
 
@@ -110,7 +162,7 @@ The command checks the config. If Rex runs, it reloads Rex.
 
 ### Configure Herdr
 
-Register the Herdr palette. Sandboxes run locally, even from a remote space.
+Put `hc` on `PATH` to use `--herdr --detach` with Herdr Core. The palette and space picker also need `herdr-app`. Sandboxes run on the local host, even from a remote space.
 
 ```sh
 mise x -- agent-sandbox register herdr
@@ -130,17 +182,21 @@ agent-sandbox attach --name feature --terminal reviewer
 Names use 1–50 lowercase letters, digits, hyphens or underscores. Start with a
 letter or digit. Herdr limits names to 32 characters.
 
-`run` and `start` start the Apple Container service if needed. The first launch
-of a default image builds it from pinned inputs. Later launches reuse it. See
+On macOS, `run` and `start` bring up Apple Container if needed.
+The first launch builds a missing default image from pinned inputs.
+Later launches reuse it. See
 [Images](#images) for versioning and custom images.
 
 ### Starting directory and settings
 
-| Setting                       | Behavior                                |
-| ----------------------------- | --------------------------------------- |
-| `--cpus`, `--memory`          | Default to 4 CPUs and 4 GB RAM          |
-| `--home PATH`                 | Select the host state and skills source |
-| `--dns IP` or `CONTAINER_DNS` | Override the default `1.1.1.1` resolver |
+| Setting              | Behavior                                |
+| -------------------- | --------------------------------------- |
+| `--cpus`, `--memory` | Default to 4 CPUs and 4 GB RAM          |
+| `--home PATH`        | Select the host state and skills source |
+| `--dns IP`           | Set a resolver for the sandbox          |
+
+Podman uses the host resolver settings by default. Apple Container uses
+`CONTAINER_DNS` or `1.1.1.1` when you omit `--dns`.
 
 Mount `/workspace` to supply its contents, or use `--mount-git` to start at a
 checkout root. Otherwise, the working directory is guest-local `/workspace`.
@@ -151,12 +207,20 @@ sandbox it selects only a program that the guest already has.
 `--prompt TEXT` supplies its initial prompt and requires `--agent`; it cannot
 combine with `--exec`.
 
+### Loopback ports
+
+Set `--publish 8080:8080` when you create the sandbox. In the guest,
+bind the TCP service to its network interface or to `0.0.0.0`.
+On the host, open `http://127.0.0.1:8080`. The host binds the port to loopback only.
+
 ### Nested containers
 
-The base image includes Podman, Podman Compose and pasta. New sandboxes run as
-UID 1000 by default, with access to the guest's TUN device. For nested namespaces, the launcher relaxes Apple Container's default `/proc` and `/sys` path rules.
-Host mounts are opt-in and keep their configured read/write access. Podman
-runs inside the Apple Linux VM and uses the guest's own image store.
+New sandboxes support nested containers on both platforms. The base image
+includes Podman, Podman Compose and pasta. New sandboxes run as
+UID 1000 by default, with access to the guest's TUN device. Podman stores images in the guest. Host mounts keep the access you chose.
+
+- On macOS, Apple Container relaxes its `/proc` and `/sys` rules inside the VM.
+- On Linux, the sandbox shares the host kernel. The launcher unmasks `/proc/*` and passes the TUN device to the guest. It keeps SELinux and seccomp policies in place. Inner containers share the sandbox hostname and use VFS storage. Images that need a UID or GID above 64536 may fail to unpack.
 
 ```sh
 agent-sandbox run --name nested --agent codex --mount-git --publish 8080:8080
@@ -167,15 +231,12 @@ from the checkout. For a service listening on port 80 in an inner container,
 use `podman run -p 8080:80 IMAGE` or the Compose port mapping `"8080:80"`.
 Codex and other guest processes can then reach `http://127.0.0.1:8080`.
 The optional `--publish 8080:8080` on the outer sandbox also forwards that
-guest port to `http://127.0.0.1:8080` on the Mac. For host access, let Podman
+guest port to `http://127.0.0.1:8080` on the host. For host access, let Podman
 bind the published guest port on the guest network interface. A mapping such
 as `127.0.0.1:8080:80` limits access to the guest itself. Use guest ports
 above 1023.
 
-The outer CPU and memory allocations apply to the entire guest. The launcher turns off inner cgroups. Images and volumes survive stop and start. Choose port forwarding when you create the sandbox. For an older or custom image,
-use `--no-nested-containers` to create a guest with the image's default user and
-Apple Container's default path restrictions. Existing sandboxes keep their
-creation settings.
+The outer CPU and memory allocations apply to the entire guest. The launcher turns off inner cgroups. Images and volumes survive stop and start. Choose port forwarding when you create the sandbox. Use `--no-nested-containers` to keep the runtime’s default path restrictions and skip TUN setup. On Linux, the guest still runs as UID 1000. On macOS, it uses the image’s default user. Existing sandboxes keep their creation settings.
 
 ### Git commit identity
 
@@ -333,7 +394,7 @@ when the pinned inputs change. Existing sandboxes keep their original images.
 Use `agent-sandbox build --profile PROFILE --json` to build and print its tag.
 The launcher does not delete older images automatically.
 
-Every image includes mise, Node, pnpm, Git, Git LFS, gh, hc, agent-browser,
+Every image includes mise, Node.js 26, pnpm, Git, Git LFS, gh, hc, agent-browser,
 Chrome, Podman and `podman-compose`. The launcher mounts no host browser or profile. Each image profile has its own agent CLI. Install another CLI in the guest
 before selecting it there.
 

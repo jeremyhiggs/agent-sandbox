@@ -1,8 +1,91 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { browserReport, chromeRelease } from "../scripts/browser-audit.ts";
+import {
+  auditBrowser,
+  browserReport,
+  chromeRelease,
+} from "../scripts/browser-audit.ts";
 
 const advisoryURL = "https://example.invalid/desktop-release";
+
+test("a rate-limited page still reports security fixes after Retry-After", async (t) => {
+  const requests: string[] = [];
+  const waits: number[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    requests.push(url.href);
+    if (requests.length === 1)
+      return new Response(null, {
+        status: 429,
+        headers: { "Retry-After": "12" },
+      });
+    return Response.json({
+      feed: {
+        entry: [
+          {
+            content: { $t: "100.0.1.8 for Linux. Medium CVE-2099-1001" },
+            link: [{ rel: "alternate", href: advisoryURL }],
+          },
+        ],
+        link: [],
+      },
+    });
+  });
+  const report = await auditBrowser("100.0.1.7", async (ms) => {
+    waits.push(ms);
+  });
+  assert.deepEqual(waits, [12000]);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0], requests[1]);
+  assert.deepEqual(
+    report.blocking.map((issue) => issue.id),
+    ["CVE-2099-1001"],
+  );
+});
+
+test("persistent rate limits fail after two bounded retries", async (t) => {
+  const waits: number[] = [];
+  const request = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status: 429 }),
+  );
+  await assert.rejects(
+    auditBrowser("100.0.1.7", async (ms) => {
+      waits.push(ms);
+    }),
+    /HTTP 429/,
+  );
+  assert.deepEqual(waits, [5000, 15000]);
+  assert.equal(request.mock.callCount(), 3);
+});
+
+test("the audit fails rather than retrying before a long server deadline", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(null, {
+        status: 429,
+        headers: { "Retry-After": new Date(Date.now() + 120000).toUTCString() },
+      }),
+  );
+  await assert.rejects(
+    auditBrowser("100.0.1.7", async () => assert.fail("unexpected retry")),
+    /HTTP 429/,
+  );
+});
+
+test("other feed errors fail immediately", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status: 403 }),
+  );
+  await assert.rejects(
+    auditBrowser("100.0.1.7", async () => assert.fail("unexpected retry")),
+    /HTTP 403/,
+  );
+});
 
 test("a newer Linux release with only Low or ungraded changes passes", () => {
   const low = chromeRelease(

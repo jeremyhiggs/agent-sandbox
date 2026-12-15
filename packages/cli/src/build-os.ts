@@ -14,6 +14,7 @@ import { basename, dirname, join } from "node:path";
 import { AGENTS, PROFILES } from "../image/packages.ts";
 
 import { BUILD_ARTIFACTS, CLI_DIR, PACKAGED, ROOT } from "./paths.ts";
+import { engineArgs, localEngine } from "./runtime.ts";
 export const DEFAULT_DNS = process.env.CONTAINER_DNS ?? "1.1.1.1";
 
 const COMMON_IMAGE_ARGS = [
@@ -148,7 +149,7 @@ export function buildImage(
   osArchive: string,
   stdout: 1 | 2 = 1,
 ): void {
-  const engine = options.engine ?? "container";
+  const engine = options.engine ?? localEngine();
   const variant = options.profile ?? "base";
   if (!(PROFILES as readonly string[]).includes(variant))
     throw new Error(`Use --profile ${PROFILES.join("|")}`);
@@ -168,10 +169,25 @@ export function buildImage(
     args.push("--build-arg", `${name}=${value}`);
   }
   if (engine === "container") args.push("--dns", options.dns ?? DEFAULT_DNS);
+  else if (engine === "podman" && options.dns) args.push("--dns", options.dns);
   else if (options.dns)
-    throw new Error("Build --dns is supported only by Apple's runtime");
+    throw new Error("Build --dns requires Apple Container or Podman");
+  const build = (context: string) =>
+    execFileSync(
+      engine,
+      engineArgs(engine, [
+        ...args,
+        ...(engine === "podman"
+          ? ["--ignorefile", join(context, ".dockerignore")]
+          : []),
+        context,
+      ]),
+      {
+        stdio: ["inherit", stdout, 2],
+      },
+    );
   if (!PACKAGED) {
-    execFileSync(engine, [...args, ROOT], { stdio: ["inherit", stdout, 2] });
+    build(ROOT);
     return;
   }
   // Mise owns the release folder. Give the build only the shipped inputs
@@ -191,7 +207,7 @@ export function buildImage(
     const archive = join(context, osArchive);
     mkdirSync(dirname(archive), { recursive: true });
     copyFileSync(join(BUILD_ARTIFACTS, basename(osArchive)), archive);
-    execFileSync(engine, [...args, context], { stdio: ["inherit", stdout, 2] });
+    build(context);
   } finally {
     rmSync(context, { force: true, recursive: true });
   }
