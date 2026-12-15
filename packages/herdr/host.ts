@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { executable, quote, run } from "../../scripts/process.ts";
 
+import { engineArgs, localEngine } from "../cli/src/runtime.ts";
+
 export const HERDR_LABEL = "dev.agent-container.herdr";
 export const CORE_LABEL = "dev.agent-container.hc-session";
 export const CORE_SOCKET_LABEL = "dev.agent-container.hc-socket";
@@ -58,9 +60,14 @@ function findMachine(name: string, labels: Labels): Machine | undefined {
 
 export function hcTransport(
   name: string,
-  container = executable("container"),
+  container = executable(localEngine()),
 ): string {
-  return [container, "exec", "-i", name, "sh", "-c"].map(quote).join(" ");
+  return [
+    container,
+    ...engineArgs(localEngine(), ["exec", "-i", name, "sh", "-c"]),
+  ]
+    .map(quote)
+    .join(" ");
 }
 
 function sameTransport(machine: Machine, via: string): boolean {

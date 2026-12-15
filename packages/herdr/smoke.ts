@@ -12,11 +12,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { executable, run } from "../../scripts/process.ts";
+import { executable } from "../../scripts/process.ts";
 import {
   developmentArgs,
   requireSmokeHost,
   requireSmokeImage,
+  smokeGuest,
 } from "../../scripts/smoke-preflight.ts";
 import { CLI_ENTRY } from "../cli/src/paths.ts";
 
@@ -35,7 +36,7 @@ const bundle = "/Applications/Herdr.app";
 const app = join(bundle, "Contents/MacOS/Herdr");
 let hc: string;
 try {
-  accessSync(app, constants.X_OK);
+  if (process.platform === "darwin") accessSync(app, constants.X_OK);
   hc = executable("hc");
 } catch (cause) {
   throw new Error(
@@ -58,10 +59,14 @@ const overrides = {
   HERDR_APP_HOME: appHome,
   HC_SESSION: "sandbox-smoke",
   HC_SOCKET: socket,
-  XDG_CONFIG_HOME: join(root, "config"),
-  XDG_DATA_HOME: join(root, "data"),
-  XDG_STATE_HOME: join(root, "state"),
-  XDG_RUNTIME_DIR: runtime,
+  ...(process.platform === "darwin"
+    ? {
+        XDG_CONFIG_HOME: join(root, "config"),
+        XDG_DATA_HOME: join(root, "data"),
+        XDG_STATE_HOME: join(root, "state"),
+        XDG_RUNTIME_DIR: runtime,
+      }
+    : {}),
   ZDOTDIR: root,
 };
 const env = Object.fromEntries(
@@ -105,63 +110,58 @@ try {
     JSON.stringify({ "frame.welcomed": "skipped" }),
   );
   execFileSync(hc, ["server", "start"], options);
-  const launch = spawnSync(
-    "/usr/bin/open",
-    [
-      "-g",
-      "-j",
-      "-n",
-      "-a",
-      bundle,
-      ...Object.entries(overrides).flatMap(([key, value]) => [
-        "--env",
-        `${key}=${value}`,
-      ]),
-    ],
-    options,
-  );
-  if (launch.status !== 0)
-    throw new Error(
+  assert.equal(smokeGuest(name), undefined);
+  let before;
+  if (process.platform === "darwin") {
+    const launch = spawnSync(
+      "/usr/bin/open",
       [
-        "Could not open the isolated Herdr app. Run this test from a logged-in macOS desktop session.",
-        launch.stderr?.trim(),
-      ]
-        .filter(Boolean)
-        .join(" "),
-      { cause: launch.error },
+        "-g",
+        "-j",
+        "-n",
+        "-a",
+        bundle,
+        ...Object.entries(overrides).flatMap(([key, value]) => [
+          "--env",
+          `${key}=${value}`,
+        ]),
+      ],
+      options,
     );
-  const deadline = Date.now() + 15_000;
-  while (spawnSync(app, ["ls"], { ...options, stdio: "ignore" }).status !== 0) {
-    if (Date.now() >= deadline)
+    if (launch.status !== 0)
       throw new Error(
-        "The isolated Herdr app did not open its control socket. Check that Herdr can open in this macOS desktop session.",
+        [
+          "Could not open the isolated Herdr app. Run this test from a logged-in macOS desktop session.",
+          launch.stderr?.trim(),
+        ]
+          .filter(Boolean)
+          .join(" "),
+        { cause: launch.error },
       );
-    await setTimeout(150);
+    const deadline = Date.now() + 15_000;
+    while (
+      spawnSync(app, ["ls"], { ...options, stdio: "ignore" }).status !== 0
+    ) {
+      if (Date.now() >= deadline)
+        throw new Error(
+          "The isolated Herdr app did not open its control socket. Check that Herdr can open in this macOS desktop session.",
+        );
+      await setTimeout(150);
+    }
+    herdr(
+      "do",
+      "space.new",
+      JSON.stringify({
+        name: "Smoke test",
+        folder: work,
+        argv: ["/bin/sleep", "600"],
+      }),
+    );
+    before = await until((value) => {
+      const current = selection(value);
+      return current[0] && current[1] ? current : undefined;
+    });
   }
-  herdr(
-    "do",
-    "space.new",
-    JSON.stringify({
-      name: "Smoke test",
-      folder: work,
-      argv: ["/bin/sleep", "600"],
-    }),
-  );
-  const before = await until((value) => {
-    const current = selection(value);
-    return current[0] && current[1] ? current : undefined;
-  });
-
-  const guests = JSON.parse(
-    run("container", ["ls", "--all", "--format", "json"]),
-  );
-  assert.ok(
-    !guests.some(
-      (guest: { configuration: { id: string } }) =>
-        guest.configuration.id === name,
-    ),
-    "Test sandbox name already exists",
-  );
   created = true;
   cli([
     "run",
@@ -178,64 +178,83 @@ try {
     "--exec",
     "bash",
   ]);
-  const labels = JSON.parse(run("container", ["inspect", name]))[0]
-    .configuration.labels;
-  const space = await until((value) =>
-    value.spaces.find(
-      (space) =>
-        space.id === name + "/" + labels["dev.agent-container.herdr-space"],
-    ),
-  );
-  assert.deepEqual(
-    selection(snapshot()),
-    before,
-    "Creation changed the selected session",
-  );
-  const tab = space.tabs.find((tab) => tab.terminals.length);
-  assert.ok(tab);
-  const count = tab.terminals.length;
-  cli([
-    "shell",
-    "--name",
-    name,
-    "--herdr-space",
-    space.id,
-    "--herdr-tab",
-    tab.id,
-    "--detach",
-    "--terminal",
-    "second",
-    "--exec",
-    "bash",
-  ]);
-  await until(
-    (value) =>
-      (value.spaces
-        .find((item) => item.id === space.id)
-        ?.tabs.find((item) => item.id === tab.id)?.terminals.length ?? 0) >
-      count,
-  );
-  assert.deepEqual(
-    selection(snapshot()),
-    before,
-    "Joining the existing tab changed selection",
-  );
-  console.log(
-    "Two guest terminals joined the same Herdr space/tab; selected session preserved",
-  );
+  const labels = smokeGuest(name)!.labels;
+  if (!before) {
+    const registered = () =>
+      JSON.parse(
+        execFileSync(hc, ["machine", "ls", "--json"], options),
+      ).machines.some((machine: { name: string }) => machine.name === name);
+    assert.ok(registered());
+    cli(["stop", "--name", name]);
+    assert.ok(!registered());
+    cli([
+      "start",
+      "--name",
+      name,
+      "--detach",
+      "--terminal",
+      "second",
+      "--exec",
+      "bash",
+    ]);
+    assert.ok(registered());
+    cli(["delete", "--name", name]);
+    assert.ok(!registered());
+    console.log(
+      "Herdr Core registration, terminal launch, stop, restart and deletion passed",
+    );
+  } else {
+    const space = await until((value) =>
+      value.spaces.find(
+        (space) =>
+          space.id === name + "/" + labels["dev.agent-container.herdr-space"],
+      ),
+    );
+    assert.deepEqual(
+      selection(snapshot()),
+      before,
+      "Creation changed the selected session",
+    );
+    const tab = space.tabs.find((tab) => tab.terminals.length);
+    assert.ok(tab);
+    const count = tab.terminals.length;
+    cli([
+      "shell",
+      "--name",
+      name,
+      "--herdr-space",
+      space.id,
+      "--herdr-tab",
+      tab.id,
+      "--detach",
+      "--terminal",
+      "second",
+      "--exec",
+      "bash",
+    ]);
+    await until(
+      (value) =>
+        (value.spaces
+          .find((item) => item.id === space.id)
+          ?.tabs.find((item) => item.id === tab.id)?.terminals.length ?? 0) >
+        count,
+    );
+    assert.deepEqual(
+      selection(snapshot()),
+      before,
+      "Joining the existing tab changed selection",
+    );
+    console.log(
+      "Two guest terminals joined the same Herdr space/tab; selected session preserved",
+    );
+  }
 } finally {
   try {
     if (created) {
-      const guests = JSON.parse(
-        run("container", ["ls", "--all", "--format", "json"]),
-      );
-      const guest = guests.find(
-        (guest: { configuration: { id: string } }) =>
-          guest.configuration.id === name,
-      );
+      const guest = smokeGuest(name);
       if (guest) {
         assert.equal(
-          guest.configuration.labels["dev.agent-container.checkout"],
+          guest.labels["dev.agent-container.checkout"],
           work,
           "Refusing to delete a sandbox from another test",
         );

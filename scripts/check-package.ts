@@ -91,7 +91,7 @@ try {
     readFileSync(join(installation, "skills/agent-sandbox/SKILL.md"), "utf8"),
   );
   execFileSync("git", ["init", "-q", scratch]);
-  if (macos) {
+  {
     const context = JSON.parse(
       run(["palette-context", `--mount-git=${scratch}`, "--json"]),
     );
@@ -159,7 +159,6 @@ esac
     HERDR_APP_HOME: herdrHome,
   };
   const registerBoth = (dir: string) => {
-    if (!macos) return;
     for (const integration of ["rex", "herdr"])
       assert.equal(
         JSON.parse(run(["register", integration, "--json"], registrationEnv))

@@ -437,7 +437,7 @@ function requireName(name: string): string {
 type Labels = Record<string, string>;
 
 function rexSession(labels: Labels): RexSession | undefined {
-  if (!podman && labels[REX_SESSION_LABEL])
+  if (labels[REX_SESSION_LABEL])
     return {
       rex_server: labels[REX_SERVER_LABEL],
       rex_session: labels[REX_SESSION_LABEL],
@@ -518,6 +518,28 @@ function isManaged(labels?: Labels): boolean {
   );
 }
 
+export function* listGuests(): Generator<{
+  name: string;
+  labels: Labels;
+  state: string;
+}> {
+  const listing = guest(podman ? "ps" : "ls", "--all", "--format", "json");
+  for (const item of JSON.parse(listing) ?? []) {
+    if (podman)
+      yield {
+        name: item.Names?.[0],
+        labels: item.Labels,
+        state: item.State === "exited" ? "stopped" : item.State,
+      };
+    else
+      yield {
+        name: item.configuration.id,
+        labels: item.configuration.labels,
+        state: item.status.state,
+      };
+  }
+}
+
 function inspectSandbox(name: string): Sandbox {
   requireName(name);
   const [info] = JSON.parse(
@@ -534,10 +556,15 @@ function inspectSandbox(name: string): Sandbox {
 }
 
 function prepareDirectories(id: string, nested: boolean, paths: string[] = []) {
-  const setup = nested
-    ? `chgrp 1000 /dev/net/tun
-chmod 0660 /dev/net/tun`
-    : "";
+  // Linux lends the inner guest IDs above 1000 and shares the outer
+  // guest hostname. Only the runtime tmpfs needs setup again on restart.
+  let setup = "";
+  if (nested && podman && paths.length)
+    setup = `sed -i 's/^sandbox:.*/sandbox:1001:64536/' /etc/subuid /etc/subgid
+sed -i '1a utsns = "host"' "$CONTAINERS_CONF_OVERRIDE"`;
+  else if (nested && !podman)
+    setup = `chgrp 1000 /dev/net/tun
+chmod 0660 /dev/net/tun`;
   guest(
     "exec",
     "--user",
@@ -610,9 +637,19 @@ export function createSandbox(options: Options): Sandbox {
       );
     agyAuth = readAgyAuth(home);
   }
-  if (podman && (options.herdr || options.rex))
-    throw new Error("Rex and Herdr integration require macOS");
-  const nested = !podman && !options["no-nested-containers"];
+  const nested = !options["no-nested-containers"];
+  if (
+    podman &&
+    nested &&
+    [
+      "/etc/subuid",
+      "/etc/subgid",
+      NESTED_HOME,
+      NESTED_RUNTIME,
+      "/dev/net/tun",
+    ].some(overlapsMount)
+  )
+    throw new Error("Mounts cannot overlap nested Podman setup files");
   const identity = gitIdentityEnvironment(checkout, options);
   // Keep host-relative paths for shared skills and Codex auth.
   const codex = join(home, ".codex");
@@ -651,16 +688,32 @@ export function createSandbox(options: Options): Sandbox {
     args.push("--userns", "keep-id:uid=1000,gid=1000", "--user", "1000:1000");
   if (!options.rex) args.push("--env", "HC_SOCKET=/tmp/agent-hc.sock");
   if (agyAuth) args.push("--env", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true");
-  if (nested)
+  if (nested) {
+    if (podman)
+      args.push(
+        "--device",
+        "/dev/net/tun",
+        "--security-opt",
+        "unmask=/proc/*",
+        "--env",
+        "STORAGE_DRIVER=vfs",
+        "--env",
+        `TMPDIR=${NESTED_RUNTIME}`,
+        "--tmpfs",
+        NESTED_RUNTIME,
+      );
+    else
+      args.push(
+        "--user",
+        "1000:1000",
+        "--masked-path",
+        "NONE",
+        "--read-only-path",
+        "NONE",
+        "--tmpfs",
+        NESTED_RUNTIME,
+      );
     args.push(
-      "--user",
-      "1000:1000",
-      "--masked-path",
-      "NONE",
-      "--read-only-path",
-      "NONE",
-      "--tmpfs",
-      NESTED_RUNTIME,
       "--env",
       `XDG_RUNTIME_DIR=${NESTED_RUNTIME}`,
       "--env",
@@ -668,6 +721,7 @@ export function createSandbox(options: Options): Sandbox {
       "--env",
       `PNPM_HOME=${home}/.local/share/pnpm`,
     );
+  }
   for (const port of options.publish ?? [])
     args.push("--publish", `127.0.0.1:${port}`);
   if (options.rm) args.push("--rm");
@@ -713,7 +767,7 @@ export function createSandbox(options: Options): Sandbox {
     labels[REX_SESSION_LABEL] = rex.rex_session;
     labels[REX_SERVER_LABEL] = rex.rex_server;
     if (options.rm) labels[REX_AUTO_REMOVE_LABEL] = "true";
-  } else if (!podman) {
+  } else if (!podman || options.herdr) {
     labels[CORE_LABEL] =
       options["hc-session"] ?? process.env.HC_SESSION ?? "default";
     labels[CORE_SOCKET_LABEL] = options["hc-session"]
@@ -728,7 +782,15 @@ export function createSandbox(options: Options): Sandbox {
   let target: string | undefined;
   try {
     if (podman) {
-      target = guest(...args, "--", image).trim();
+      try {
+        target = guest(...args, "--", image).trim();
+      } catch (error) {
+        if (nested && !existsSync("/dev/net/tun"))
+          console.error(
+            "Nested Podman needs /dev/net/tun. Use --no-nested-containers to run without it.",
+          );
+        throw error;
+      }
       guest("start", target);
     } else {
       guest(...args, image);
@@ -749,20 +811,18 @@ export function createSandbox(options: Options): Sandbox {
     if (agyAuth) importLoginFile(engine, target, home, "agy", agyAuth);
     if (fileAgent && loginFile)
       importLoginFile(engine, target, home, fileAgent, loginFile.contents);
-    if (!podman) {
-      if (checkout)
-        guest(
-          "exec",
-          name,
-          "git",
-          "config",
-          "--global",
-          "--add",
-          "safe.directory",
-          checkout,
-        );
-      registerSandbox(name, labels);
-    }
+    if (!podman && checkout)
+      guest(
+        "exec",
+        name,
+        "git",
+        "config",
+        "--global",
+        "--add",
+        "safe.directory",
+        checkout,
+      );
+    registerSandbox(name, labels);
   } catch (error) {
     try {
       if (target) removeGuest(target, true);
@@ -795,10 +855,10 @@ export function stop(name: string, remove = false): void {
       if (remove || labels[REX_AUTO_REMOVE_LABEL] === "true")
         deleteRexSession(rex);
     } else if (
-      !podman &&
-      (labels[HERDR_LABEL] === "true" || labels[LEGACY_LABEL] === "true")
+      labels[HERDR_LABEL] === "true" ||
+      (!podman && labels[LEGACY_LABEL] === "true")
     ) {
-      unregisterSandbox(id, labels);
+      unregisterSandbox(name, labels);
     }
   } finally {
     if (remove) removeGuest(id);
@@ -844,7 +904,7 @@ async function workload(
     const terminal = runInRex(
       rex,
       options.terminal ?? options.agent ?? "shell",
-      [executable(engine), "exec", "-it", ...execArgs],
+      [executable(engine), ...engineArgs(engine, ["exec", "-it", ...execArgs])],
     );
     console.error(`Rex session: ${rex.rex_session}; terminal: ${terminal}`);
     if (!options.json) console.log(terminal);
@@ -868,7 +928,7 @@ async function workload(
     checkout,
     "--outlive-parent",
   ];
-  const herdr = !podman && labels[HERDR_LABEL] === "true";
+  const herdr = labels[HERDR_LABEL] === "true";
   const sameCore =
     herdr &&
     process.env.HC_TERMINAL_ID &&
@@ -1440,8 +1500,6 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
       }
       if (positionals.length !== 1)
         throw new Error("Use agent-sandbox register rex|herdr");
-      if (process.platform !== "darwin")
-        throw new Error("Rex and Herdr integration require macOS");
       const result = registerIntegration(positionals[0]);
       if (values.json) jsonResult(command, result);
       else console.log(result.message);
@@ -1455,11 +1513,6 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
       custom,
     } = parseInvocation(input);
     command = selectedCommand;
-    if (
-      process.platform === "linux" &&
-      (command.startsWith("palette-") || options.herdr || options.rex)
-    )
-      throw new Error("Rex and Herdr integration require macOS");
     const respond = (data: unknown, exitCode = 0) => {
       process.exitCode = exitCode;
       if (options.json) jsonResult(command, data, exitCode);
@@ -1508,7 +1561,7 @@ Commands:
   stop --name NAME                 Stop processes; keep files unless created with --rm
   delete --name NAME               Delete the sandbox and its guest files
   status                           List managed sandboxes
-  register rex|herdr               Register a command palette on macOS
+  register rex|herdr               Register a command palette
   build                            Build an image
   scan                             Scan an image for vulnerabilities and secrets
 
@@ -1539,9 +1592,9 @@ Resources (run only):
   --memory SIZE                    RAM (default: 4G)
   --home PATH                      Host state and skills source
   --publish HOST_PORT:GUEST_PORT   Forward host loopback TCP (repeatable)
-  --no-nested-containers           Disable guest Podman setup on macOS
+  --no-nested-containers           Disable guest Podman setup
 
-Integrations (macOS only):
+Integrations:
   --rex                            Open a local Rex session
   --herdr                          Register with host hc and open in Herdr
   --hc-session NAME                Select host hc core (implies --herdr)
@@ -1600,21 +1653,15 @@ Notes:
     }
     if (command === "status" || command === "palette-sandboxes") {
       const palette = command === "palette-sandboxes";
-      if (palette) ensureContainerService(executable("container"));
+      if (palette && !podman) ensureContainerService(executable("container"));
       const sandboxes: { name: string; state: string }[] = [];
-      const listing = guest(podman ? "ps" : "ls", "--all", "--format", "json");
-      for (const item of JSON.parse(listing) ?? []) {
-        const { id, labels } = podman
-          ? { id: item.Names?.[0], labels: item.Labels }
-          : item.configuration;
+      for (const { name: id, labels, state } of listGuests()) {
         if (!id || !isManaged(labels)) continue;
         if (
           palette &&
           !(options.rex ? rexSession(labels) : labels[HERDR_LABEL] === "true")
         )
           continue;
-        const status = podman ? item.State : item.status.state;
-        const state = podman && status === "exited" ? "stopped" : status;
         sandboxes.push({ name: id, state });
         if (!options.json) console.log(`${id}\t${state}`);
       }
@@ -1655,11 +1702,9 @@ Notes:
     }
     if (command === "start") {
       guest("start", sandbox.id);
-      if (!podman) {
-        if (sandbox.labels[NESTED_LABEL] === "true")
-          prepareDirectories(name, true);
-        registerSandbox(name, sandbox.labels);
-      }
+      if (sandbox.labels[NESTED_LABEL] === "true")
+        prepareDirectories(sandbox.id, true);
+      registerSandbox(name, sandbox.labels);
     }
     const result = await workload(name, argv, options, custom, sandbox);
     respond(

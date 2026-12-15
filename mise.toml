@@ -153,13 +153,11 @@ description = "Scan the local base image with a JSON CLI result and diagnostics 
 run = "node packages/cli/src/sandbox.ts scan --profile base --json"
 
 [tasks."test:smoke"]
-description = "Test the local CLI and the host integrations available on macOS"
+description = "Test the local CLI, Herdr and Rex"
 alias = "smoke"
 run = """
 mise run test:smoke:cli || exit 1
-if [ "$(uname -s)" = Darwin ]; then
-  mise run test:smoke:herdr && mise run test:smoke:rex
-fi
+mise run test:smoke:herdr && mise run test:smoke:rex
 """
 
 [tasks."test:nested"]
@@ -233,7 +231,7 @@ alias = "smoke:context:ci"
 run = "node packages/cli/src/smoke-context.ts docker"
 
 [tasks."test:smoke:herdr"]
-description = "Check sandbox space/tab adoption using a hidden Herdr app and isolated Core"
+description = "Test Herdr Core and check space and tab selection on macOS"
 alias = "smoke:herdr"
 run = "node packages/herdr/smoke.ts"
 

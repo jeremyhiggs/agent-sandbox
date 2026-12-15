@@ -1526,6 +1526,11 @@ test("Podman creation uses local keep-id and removes the created ID when start f
       ["--publish", "127.0.0.1:8080:80"],
     ])
       assert.equal(create[create.indexOf(flag) + 1], value);
+    assert.equal(create[create.indexOf("--device") + 1], "/dev/net/tun");
+    assert.equal(
+      create[create.indexOf("--security-opt") + 1],
+      "unmask=/proc/*",
+    );
     assert.ok(create.includes("--pull=never"));
     assert.ok(create.includes("--http-proxy=false"));
     assert.ok(
@@ -1546,6 +1551,36 @@ test("Podman creation uses local keep-id and removes the created ID when start f
       "--ignore",
       id,
     ]);
+  }));
+
+test("opting out of nesting keeps Podman defaults and checkout ownership", () =>
+  fixture((root, env) => {
+    const { calls } = mockPodman(env);
+    const result = invoke(
+      [
+        "run",
+        "--name",
+        "json-test",
+        "--home",
+        root,
+        "--image",
+        "fixture:1",
+        "--no-nested-containers",
+        "--exec",
+        "true",
+      ],
+      env,
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const [, create] = calls();
+    assert.ok(create.includes("keep-id:uid=1000,gid=1000"));
+    for (const arg of [
+      "--device",
+      "--security-opt",
+      "--tmpfs",
+      "STORAGE_DRIVER=vfs",
+    ])
+      assert.ok(!create.includes(arg));
   }));
 
 test("Podman cleanup failure preserves the startup error and reports the guest ID", () =>

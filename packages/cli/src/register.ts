@@ -151,7 +151,7 @@ function registerRex(launcher: string): string {
   }
   if (process.env.REX_CONFIG)
     return `Registered Agent Sandbox in ${path}. Reload the Rex server using this configuration.`;
-  // Register on this Mac, even from a remote Rex pane.
+  // Register on this host, even from a remote Rex pane.
   const env = { ...process.env };
   delete env.REX_SERVER;
   delete env.REX_BLOCK;
