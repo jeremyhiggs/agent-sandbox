@@ -99,6 +99,44 @@ async function attach(id: string) {
   assert.match(output, /terminal-finished/);
 }
 
+async function publishFixture(): Promise<number> {
+  const app =
+    'require("node:http").createServer((_, res) => res.end(process.cwd())).listen(8080, "0.0.0.0")';
+  for (let attempt = 1; ; attempt++) {
+    const server = createServer().listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const { port } = address;
+    await server[Symbol.asyncDispose]();
+    try {
+      cli([
+        "run",
+        "--name",
+        ephemeral,
+        "--rm",
+        "--development-root",
+        root,
+        "--publish",
+        `${port}:8080`,
+        "--detach",
+        "--exec",
+        "node",
+        "-e",
+        app,
+      ]);
+      return port;
+    } catch (error) {
+      // Another process may bind the port before Podman does.
+      if (
+        attempt >= 3 ||
+        !/address already in use|port is already allocated/i.test(String(error))
+      )
+        throw error;
+    }
+  }
+}
+
 let foreignID: string | undefined;
 try {
   if (!hasPodmanImage(image)) cli(["build", "--profile", "base"]);
@@ -111,7 +149,8 @@ try {
   git("init", "-q");
   git("config", "user.name", "Sandbox Fixture");
   git("config", "user.email", "sandbox-fixture@example.invalid");
-  git("worktree", "add", "--orphan", "-qb", "smoke-linked", checkout);
+  git("commit", "--allow-empty", "-qm", "Seed linked worktree");
+  git("worktree", "add", "-qb", "smoke-linked", checkout);
   writeFileSync(
     join(checkout, "mise.toml"),
     '[tools]\njq = "1.8.2"\npnpm = "12.25.1"\n\n[tool_config]\nlocked = true\n',
@@ -226,32 +265,7 @@ test "$(mise exec -- pnpm --version)" = 12.25.1`;
   named("delete");
   assert.equal(state(name), undefined);
 
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const addressInfo = server.address();
-  assert.ok(addressInfo && typeof addressInfo === "object");
-  const { port } = addressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  const app =
-    'require("node:http").createServer((_, res) => res.end(process.cwd())).listen(8080, "0.0.0.0")';
-  const publish = [
-    "--publish",
-    `${port}:8080`,
-    "--detach",
-    "--exec",
-    "node",
-    "-e",
-    app,
-  ];
-  cli([
-    "run",
-    "--name",
-    ephemeral,
-    "--rm",
-    "--development-root",
-    root,
-    ...publish,
-  ]);
+  const port = await publishFixture();
   assert.equal(podman("port", ephemeral, "8080"), `127.0.0.1:${port}`);
   const url = `http://127.0.0.1:${port}`;
   let response: Response | undefined;

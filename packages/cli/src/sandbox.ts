@@ -766,8 +766,15 @@ export function createSandbox(options: Options): Sandbox {
   } catch (error) {
     try {
       if (target) removeGuest(target, true);
-    } finally {
+    } catch {
+      console.error(`Could not remove guest ${target} after startup failed`);
+    }
+    try {
       if (rex) deleteRexSession(rex);
+    } catch {
+      console.error(
+        `Could not remove Rex session ${rex?.rex_session} after startup failed`,
+      );
     }
     throw error;
   }

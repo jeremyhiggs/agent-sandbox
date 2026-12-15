@@ -85,8 +85,9 @@ Use file-backed logins from the [sharing guide](sharing.md).
 Rex, Herdr and nested containers are macOS features.
 
 Rootless Podman maps guest UID and GID 1000 to your host UID and primary GID.
-Use local paths that your account can access. Mounts keep their host mode
-and SELinux labels.
+Use paths that your user or primary group can access. Membership in an
+extra host group does not grant access in the guest. Mounts keep their
+host mode and SELinux labels.
 
 If SELinux enforces access, each mount source needs a label that grants
 read access. Check the linked worktree's common Git directory and any

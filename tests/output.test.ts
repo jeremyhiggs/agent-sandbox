@@ -1479,6 +1479,7 @@ if (mode !== '--remote=false') process.exit(125);
 if (action === 'info') console.log(process.env.PODMAN_TEST_ROOTLESS || 'true');
 if (action === 'create') console.log('${id}');
 if (action === 'start' && process.env.PODMAN_TEST_START_FAIL) process.exit(125);
+if (action === 'rm' && process.env.PODMAN_TEST_REMOVE_FAIL) process.exit(17);
 if (action === 'container') console.log(JSON.stringify([{
   Id: '${id}', Name: process.env.PODMAN_TEST_NAME || 'json-test',
   Config: {Labels: JSON.parse(process.env.PODMAN_TEST_LABELS || '{}')},
@@ -1545,6 +1546,35 @@ test("Podman creation uses local keep-id and removes the created ID when start f
       "--ignore",
       id,
     ]);
+  }));
+
+test("Podman cleanup failure preserves the startup error and reports the guest ID", () =>
+  fixture((root, env) => {
+    const { id } = mockPodman(env);
+    const result = invoke(
+      [
+        "run",
+        "--name",
+        "json-test",
+        "--home",
+        root,
+        "--image",
+        "fixture:1",
+        "--json",
+        "--exec",
+        "true",
+      ],
+      {
+        ...env,
+        PODMAN_TEST_START_FAIL: "true",
+        PODMAN_TEST_REMOVE_FAIL: "true",
+      },
+    );
+    assert.equal(result.status, 125);
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.exit_code, 125);
+    assert.match(output.error.message, /podman --remote=false start/);
+    assert.ok(result.stderr.includes(`Could not remove guest ${id}`));
   }));
 
 test("Podman rejects foreign names, legacy labels and a non-rootless engine", () =>
