@@ -58,28 +58,27 @@ For docs-only changes, run source checks and the privacy review. Skip image chec
 
 ## Image checks
 
-On macOS, run `mise run check:image` to verify images with Apple Container.
-Run `mise run check:image docker` to use the same runtime as the CI image jobs.
+Each runtime has its own image store. Use the same runtime to build,
+test and scan all five profiles. Report the architecture you tested.
 
-The task checks the build context, builds `base`, `codex`, `opencode`, `claude`,
-and `agy`, then runs the runtime checks and scans. It still scans if a runtime
-check fails. Report the architecture you tested. Each runtime has its own
-image store.
+- **Linux x86_64 with rootless Podman.** Run `mise run build`, then
+  `mise run check:image:runtime` and `mise run scan`.
+- **Apple silicon with Apple Container.** Run `mise run check:image`.
+- **Docker.** Run `mise run check:image docker` to match CI.
+  Use `mise run check:image:runtime:ci` to check existing Docker images.
 
-`mise run test:package` builds and checks the native archive on Linux x86_64
-and Apple silicon. It checks the SHA-256 and files, then runs the Node SEA
-outside the repo with no Node on PATH. On macOS it also checks the ad hoc
-signature. Run `mise run test:package:live` to build the image and test the
-packaged CLI with the local engine.
+The `check:image` task checks the build context and builds `base`, `codex`,
+`opencode`, `claude` and `agy`. It scans the images even if a runtime check fails.
 
-On Linux x86_64, `mise run build` builds all five profiles in local rootless
-Podman. `mise run check:image:runtime` checks the installed tools, browser and
-agent separation in those images. `mise run scan` scans their local image
-archives. Use `mise run check:image:runtime:ci` to check Docker images.
+To check the JSON output for the local base image, run `mise run scan:json`.
+It applies the same policy, saves native reports and sends diagnostics to
+stderr. Run the full scan to cover the other profiles.
 
-Use `mise run scan:json` for the focused local base-image scan through the JSON
-CLI path. It runs the same policy gate, keeps native reports, and sends scanner
-diagnostics to stderr. It does not replace the scan of every profile above.
+On Linux x86_64 and Apple silicon, `mise run test:package` builds the native
+archive and checks its files and SHA-256 hash. It runs the Node SEA outside
+the repo with no Node on `PATH`. On macOS it also checks the ad hoc signature.
+Run `mise run test:package:live` to build the image and test the packaged CLI
+with the local engine.
 
 ### Images and reproducibility
 
@@ -89,11 +88,11 @@ Runtime checks verify tool versions, agent separation and launch flags. They che
 
 ## Lifecycle, mounts, and terminals
 
-On Linux, `mise run test:smoke:cli` checks writes to a linked Git worktree.
-It checks file ownership, read-only login files and protection for unmanaged
-containers. It tests guest hc input and loopback TCP. It installs tools with
-guest Mise and checks them after restart. The smoke removes its own fixtures
-and containers. It uses the local image store.
+On Linux, `mise run test:smoke:cli` writes to a linked Git worktree and
+checks who owns the new files. It tests read-only logins, guest hc input
+and loopback TCP. It checks that the CLI leaves unmanaged containers alone.
+It also installs tools with guest Mise and runs them again after a restart.
+The test removes its own fixtures and containers.
 
 After building the base image, `mise run test:nested` verifies a rootless
 Podman build, a standalone container and a two-service Compose stack in a
@@ -298,15 +297,18 @@ Use an isolated Trivy cache if another scan holds its lock; do not disable scans
 CI runs source and context checks, plus pnpm, OSV, Trivy and Chrome audits.
 Native Linux amd64 and arm64 runners build, run and scan every profile in Docker.
 CI uploads vulnerability reports and OS SBOMs.
-The package and smoke matrices cover macOS arm64 and Linux x86_64.
-Each build runs `mise run test:package` and uploads the archive and its manifest.
-A fresh runner downloads that artifact by ID and runs `mise run test:release-binary`
-without rebuilding. Linux exercises the packaged CLI with rootless Podman.
+
+On macOS arm64 and Linux x86_64, CI runs `mise run test:package` and uploads
+the archive and manifest. A fresh runner on each platform downloads its
+artifact by ID. It runs `mise run test:release-binary` without a rebuild.
+
+Linux tests the packaged CLI with rootless Podman.
 [GitHub-hosted Macs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
-cannot run nested VMs. They verify the signature and execute the native CLI.
-Test Apple Container on a local Mac before publication.
-Runtime checks and scans require a successful build. A runtime-check failure
-still allows scanning that built image, while keeping the job failed.
+verify the signature and run the native CLI. They cannot run nested VMs,
+so test Apple Container on a local Mac before publication.
+
+CI runs image checks and scans after a successful build. If a runtime
+check fails, CI still scans the image and marks the job as failed.
 
 Pushes, PRs and manual runs use full CI. At **00:00 UTC** each day, CI audits tools and scans all images. Turn on Dependabot alerts, not update PRs.
 
@@ -319,14 +321,20 @@ mise run test:package:live
 mise run test:smoke
 ```
 
-To release, raise the stable version in `package.json` by hand. Add notes under `## [X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md` with standard change categories. CI uses Git and version sort against the event base SHA. PRs check new versions and notes. Ordinary PRs need neither. Only a strict increase on a push to `main` can release.
+To cut a release, bump the stable version in `package.json` by hand.
+Add notes under `## [X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`.
+Use the standard change categories. PRs that leave the version alone
+need no release notes.
 
-The release waits for source checks, audits, image checks and both native
-package and smoke jobs. CI downloads the same two artifacts by ID, checks
-each archive and combines the verified manifests into one `SHA256SUMS`.
-Git pushes the `vX.Y.Z` tag without force. A conflicting tag fails.
-Changelog Reader checks the notes. GH Release publishes both archives and
-the manifest from a draft.
+CI uses Git and version sort to compare the version with the event’s base SHA.
+Only a push to `main` with a higher version can trigger a release.
+Changelog Reader checks the notes.
+
+Once source checks, audits, image checks and both native test suites pass,
+CI downloads the tested artifacts by ID. It checks each archive and combines
+the manifests into one `SHA256SUMS`. Git pushes `vX.Y.Z` without force.
+A conflicting tag stops the release. GH Release publishes both archives
+and the manifest from a draft.
 
 Turn on immutable releases under **Settings → General → Releases**. CI checks the exact tag and the published hashes. `gh release verify` checks the signed release proof. Run `mise run test:release` to test these rules without a real release.
 

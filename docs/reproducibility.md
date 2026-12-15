@@ -20,10 +20,10 @@ them deliberately; launching a sandbox does not update them. See [lock inputs](#
 
 Check the archive hash before running any host native tool. Never pipe a mutable remote installer into a shell. Mise uses Aube to install npm tools with frozen graphs and hash checks. CI checks the Mise binary's SHA-256 before it runs. It installs tools in a fresh folder with no cache.
 
-Guest Podman comes from the Wolfi lock. The build checks the SHA-256 of the
-`passt` archive from Debian Snapshot and extracts the pasta executable.
-The build checks the wheels for Podman Compose and python-dotenv, then unpacks
-them. It runs no install hooks. PyYAML comes from the Wolfi lock.
+The Wolfi lock pins guest Podman and PyYAML. The build checks the SHA-256
+of the `passt` archive from Debian Snapshot before it extracts pasta.
+It also checks the Podman Compose and python-dotenv wheels before unpacking
+them. It runs no install hooks.
 
 `pnpm-workspace.yaml` applies to the root and all four image profiles. It disables
 package lifecycle scripts, rejects exotic transitive sources and trust
@@ -32,11 +32,14 @@ verifies store integrity. Frozen installs still enforce these rules. Each profil
 
 ## Image builds
 
-The same Dockerfile works with Podman, Apple Container and Docker. Apko
-runs on the host. It builds one locked OS layer for the host CPU. CI uses
-a native runner for each CPU.
+Podman, Apple Container and Docker use the same Dockerfile.
+On the host, apko builds one OS layer from the lock for that CPU.
+CI uses a native runner for each CPU.
 
-Apko writes an OCI layout in a private temp folder and keeps SPDX SBOMs under `.artifacts/apko/sbom/`. The build script writes the one OS layer to a gzip archive named by its digest. It publishes the file with an atomic rename. Builds use their own work folders. A batch build reuses the archive for each profile.
+Each build gets a private folder for the OCI layout. Apko saves SPDX SBOMs
+in `.artifacts/apko/sbom/`. The build script names the gzip archive after
+the layer digest and publishes it with an atomic rename. A batch build
+reuses that archive across profiles.
 
 The Dockerfile starts from `scratch`, adds that archive, copies the mise binary
 from its pinned OCI image, then installs pnpm, Chrome and the selected agent.
@@ -125,13 +128,17 @@ image is absent, the next launch builds it. Existing sandboxes keep their images
 
 ## Vulnerability checks
 
-`mise run audit` checks the root and image pnpm graphs with pnpm audit.
-It checks pinned Mise tools against OSV, scans the repository with Trivy and
-checks Chrome advisories.
-`mise run scan` scans all built profiles with your host's local runtime.
-Build first. See the [image check commands](verification.md#image-checks).
+Run `mise run audit` to check the root and image pnpm graphs, pinned Mise
+tools and Chrome advisories. The task uses pnpm audit, OSV and Trivy.
+Trivy scans the repo and the host copies of gh and apko.
 
-Findings at Moderate or Medium and above fail, even without a fix. Image scans also block High and Critical secret findings. The table shows the approved Trivy exception in `.trivyignore.yaml`.
+Build the images first, then run `mise run scan` to scan each profile
+in the local image store. See the [image check commands](verification.md#image-checks).
+
+A dependency issue rated Moderate or Medium or higher blocks the release,
+even if there is no fix. Image scans also block High and Critical secret
+findings. The exception in `.trivyignore.yaml` applies only to the package
+and path below.
 
 | Field    | Scope                                                               |
 | -------- | ------------------------------------------------------------------- |
@@ -140,10 +147,9 @@ Findings at Moderate or Medium and above fail, even without a fix. Image scans a
 | Path     | `opt/pnpm/dist/node_modules/picomatch/package.json`                 |
 | Expiry   | 2026-12-18                                                          |
 
-Keep the exception scoped to this bundled package and path. Remove it when a
-fixed pnpm distribution is available; do not silently extend it or ignore
-all unfixed findings. Complete reports keep suppressed and lower-severity
-findings. CI keeps reports and SBOMs. See [where to find them](verification.md#reports-and-scan-coverage).
+Remove the exception once pnpm ships a fix. Keep the approved expiry and
+scope until then. CI saves SBOMs and full reports, including suppressed
+and lower severity findings. See [where to find them](verification.md#reports-and-scan-coverage).
 
 ### Known dependency issues
 
@@ -152,12 +158,13 @@ findings. CI keeps reports and SBOMs. See [where to find them](verification.md#r
 - Host gh 2.107.0 and apko 1.5.15 link `golang.org/x/net` v0.63.0.
   Version v0.64.0 fixes [hostname processing](https://pkg.go.dev/vuln/GO-2026-7051)
   and [HTTP/2 trailer handling](https://pkg.go.dev/vuln/GO-2026-7052).
-  The release script uses gh with GitHub. Local and CI image builds use apko
-  with the locked Wolfi repository. Both act as clients. Keep the recipe and
-  lock under review because a malicious hostname can consume CPU.
-  The Wolfi guest packages for gh and Git LFS include the fixes.
-  Mise audits tool versions. Check the Go modules in the host binaries
-  with Trivy via `mise run audit:host-tools`.
+  The release script uses gh to contact GitHub. Local and CI builds use
+  apko to fetch packages from the locked Wolfi repository. Both tools
+  act as clients. Review hostnames in recipe and lock changes because
+  a malicious hostname can consume CPU.
+  The Wolfi guest packages for gh and Git LFS include both fixes.
+  Run `mise run audit:host-tools` to check tool versions with Mise and
+  the Go modules in the host binaries with Trivy.
 - The host tool audit reports the macOS FFmpeg pin as unchecked because OSV
   lacks coverage for its Conda package.
 

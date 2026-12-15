@@ -14,7 +14,7 @@ For a quick start, see the [README](../README.md). For host access, see
 
 ## Installation
 
-Install the native release on Linux x86_64 or macOS arm64 with global Mise.
+Use global Mise to install the CLI on Linux x86_64 or Apple silicon.
 On Linux, [set up rootless Podman](#linux-x86_64) first.
 
 ```sh
@@ -22,16 +22,19 @@ mise use -g github:jeremyhiggs/agent-sandbox@0.4.0
 mise x -- agent-sandbox --version
 ```
 
-Activate Mise or add its shims to `PATH`. To switch versions, run `mise use -g`
-with the desired version. Repeat palette registration on macOS.
+Activate Mise or add its shims to `PATH`. To switch versions, run
+`mise use -g` with the version you want. Register your palettes again on macOS.
 
-Mise keeps the binary and its assets together. The binary includes Node.js and the CLI. Commands that need the container tools use the release's locked Mise config. They keep your working folder. On macOS, builds write to `~/Library/Caches/agent-sandbox/build`.
+Mise keeps the CLI and its image assets together. The CLI includes Node.js.
+It runs container tools with the release’s locked Mise config and keeps
+your working directory. On macOS, builds use `~/Library/Caches/agent-sandbox/build`.
 
 ### Manual release installation
 
-Get your native archive and the matching `SHA256SUMS` from
-[GitHub Releases](https://github.com/jeremyhiggs/agent-sandbox/releases).
-Check your archive against its entry in the shared manifest before unpacking.
+Download the archive for your host and `SHA256SUMS` from the same
+[GitHub release](https://github.com/jeremyhiggs/agent-sandbox/releases).
+The manifest covers both platforms. Run these commands in the download
+folder to check your archive before you unpack it.
 
 ```sh
 case "$(uname -sm)" in
@@ -64,40 +67,40 @@ steps for your host. Use `mise run test:package` to check the archive.
 
 ### Linux x86_64
 
-Install Git, Mise 2026.11.12 or later, and local Podman through your Linux
-distribution. Use a regular account with subordinate UID and GID ranges in
-`/etc/subuid` and `/etc/subgid`. The host needs working rootless networking
-and cgroup v2 resource controls. Check the local engine before launch.
+Install Git, Mise 2026.11.12 or later, and Podman on the host.
+Use a regular account with subordinate UID and GID ranges in `/etc/subuid`
+and `/etc/subgid`. The host needs rootless networking and cgroup v2
+resource controls.
+
+Check that Podman runs as your user.
 
 ```sh
 podman --remote=false info --format '{{.Host.Security.Rootless}}'
 ```
 
-The command should print `true`. [Install the release](#installation)
+Once the command prints `true`, [install the release](#installation)
 or [build from source](#build-from-source-for-development).
+Keep the build files with the executable. The CLI caches builds in
+`$XDG_CACHE_HOME/agent-sandbox/build` or `~/.cache/agent-sandbox/build`.
 
-Keep the build files alongside the executable. The CLI keeps build files
-under `$XDG_CACHE_HOME/agent-sandbox/build` or `~/.cache/agent-sandbox/build`.
+The CLI always uses local Podman, even if you set a remote connection.
+On Linux, hc runs terminals in the guest. See [how to share a file-backed login](sharing.md).
+Rex, Herdr and nested containers require macOS.
 
-The launcher uses local Podman even when you have set a remote connection.
-Linux uses guest hc for terminals.
-Use file-backed logins from the [sharing guide](sharing.md).
-Rex, Herdr and nested containers are macOS features.
+**Check mount access before launch.** Podman maps guest UID and GID 1000
+to your host UID and primary GID. The guest does not inherit your other
+groups. Choose paths your user or primary group can access.
 
-Rootless Podman maps guest UID and GID 1000 to your host UID and primary GID.
-Use paths that your user or primary group can access. Membership in an
-extra host group does not grant access in the guest. Mounts keep their
-host mode and SELinux labels.
+The launcher preserves file modes and SELinux labels. On hosts that enforce
+SELinux, check that each label lets the guest read the source. Writable
+mounts also need a label that allows writes. Include the linked worktree’s
+common Git directory and shared login files in these checks. Use dedicated
+folders and ask your host administrator about local policy.
+See [Podman volume labeling](https://docs.podman.io/en/stable/markdown/podman-run.1.html#volume-v-source-volume-host-dir-container-dir-options).
 
-If SELinux enforces access, each mount source needs a label that grants
-read access. Check the linked worktree's common Git directory and any
-shared login files too. For writable mounts, the label must allow writes.
-Use dedicated folders and ask the host administrator about local policy.
-[Podman volume labeling](https://docs.podman.io/en/stable/markdown/podman-run.1.html#volume-v-source-volume-host-dir-container-dir-options).
-
-For a trusted checkout, run `mise trust` and `mise install --locked` inside
-the guest to install the tools from its lock. Guest Mise and installed tools
-persist through stop and start.
+**Install tools in the guest.** Review the checkout’s Mise config first.
+If you trust it, run `mise trust` and `mise install --locked` in the guest.
+Mise installs the pinned tools. They survive a sandbox restart.
 
 ## Command palettes
 
@@ -175,8 +178,9 @@ agent-sandbox attach --name feature --terminal reviewer
 Names use 1–50 lowercase letters, digits, hyphens or underscores. Start with a
 letter or digit. Herdr limits names to 32 characters.
 
-`run` and `start` start the Apple Container service if needed on macOS. The first launch
-of a default image builds it from pinned inputs. Later launches reuse it. See
+On macOS, `run` and `start` bring up Apple Container if needed.
+The first launch builds a missing default image from pinned inputs.
+Later launches reuse it. See
 [Images](#images) for versioning and custom images.
 
 ### Starting directory and settings
@@ -201,9 +205,9 @@ combine with `--exec`.
 
 ### Loopback ports
 
-Use `--publish 8080:8080` at creation to reach a guest TCP service at
-`http://127.0.0.1:8080` on the host. Run the service on the guest network
-interface or bind it to `0.0.0.0` inside the guest.
+Set `--publish 8080:8080` when you create the sandbox. In the guest,
+bind the TCP service to its network interface or to `0.0.0.0`.
+On the host, open `http://127.0.0.1:8080`. The host binds the port to loopback only.
 
 ### Nested containers
 

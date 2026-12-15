@@ -8,26 +8,26 @@ description: >-
 
 # Agent Sandbox
 
-Run `agent-sandbox` on the host. Linux uses local rootless Podman. macOS uses
-Apple Container. Use `agent-sandbox --help` for options. The guest includes Mise
-and hc.
+Run `agent-sandbox` on the host. Linux uses local rootless Podman.
+Apple silicon Macs use Apple Container. The guest includes Mise and hc.
+Run `agent-sandbox --help` to see the options.
 
 ## Install and select a sandbox
 
-If the launcher is missing on Linux x86_64 or Apple silicon, ask before you install it:
+On Linux x86_64 or Apple silicon, ask before you install a missing launcher.
 
 ```sh
 mise use -g github:jeremyhiggs/agent-sandbox@VERSION
 mise x -- agent-sandbox --version
 ```
 
-On a Mac, set up the app the user chose. Run `agent-sandbox register rex`
-or `agent-sandbox register herdr`. Run it again when you switch versions.
-
+On macOS, run `agent-sandbox register rex` or `agent-sandbox register herdr`
+for the app the user chose. Repeat the command after you switch versions.
 On Linux, use hc in the guest to run shells.
 
-Check `agent-sandbox status`. Reuse a suitable running sandbox with `shell`, or
-restart a stopped sandbox with `start`. The launcher sets mounts, image and resources at creation. Choose only the resources and shares needed for the task.
+Check `agent-sandbox status` first. Use `shell` to open a running sandbox
+or `start` to restart one. When you create a sandbox, choose its image,
+resources and mounts. Share only what the task needs.
 
 ## Launch and supervise
 

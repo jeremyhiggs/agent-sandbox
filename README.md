@@ -1,17 +1,17 @@
 # Agent Sandbox
 
 Run Codex, Claude Code, OpenCode, Antigravity or Bash in a persistent sandbox.
-Use rootless Podman on Linux or Apple Container on an Apple silicon Mac.
-Each sandbox keeps its tools and files until you delete it.
-CLI launches share no host files or credentials by default.
+The CLI uses rootless Podman on Linux and Apple Container on Apple silicon.
+Your tools and files survive a restart. You choose which host files and
+logins to share when you create the sandbox.
 
 See the [changelog](CHANGELOG.md).
 
 ## Install
 
 Install Git and [Mise](https://mise.jdx.dev) 2026.11.12 or later.
-On Linux x86_64, [set up rootless Podman](docs/usage.md#linux-x86_64).
-Apple silicon Macs use Apple Container. Both native releases include Node.js.
+On Linux x86_64, [set up rootless Podman](docs/usage.md#linux-x86_64) first.
+Both native releases include Node.js.
 
 ```sh
 mise use -g github:jeremyhiggs/agent-sandbox@0.4.0
@@ -20,28 +20,29 @@ mise x -- agent-sandbox --version
 
 Activate Mise in your shell or add its shims to `PATH`.
 
-On macOS, register the palette if you use Rex or Herdr.
+On macOS, run the command for each app you use to register its palette.
 
 ```sh
 mise x -- agent-sandbox register rex
 mise x -- agent-sandbox register herdr
 ```
 
-To upgrade or downgrade, select the desired version with `mise use -g`.
-Register each app again.
+To switch versions, run `mise use -g` with the version you want.
+On macOS, register each app again.
 
 You can also [install or build by hand](docs/usage.md#installation).
 
 ## Run a sandbox
 
-Start an agent without sharing host files or credentials. Sign in inside the
-sandbox:
+Start Codex and sign in inside the sandbox. By default, the CLI shares
+no host files or credentials.
 
 ```sh
 agent-sandbox run --name work --agent codex
 ```
 
-To share your current Git checkout, add `--mount-git`:
+Add `--mount-git` to give Codex write access to your current checkout
+and its Git metadata.
 
 ```sh
 agent-sandbox run --name feature --agent codex --mount-git
@@ -51,14 +52,14 @@ Use `--agent claude`, `--agent opencode` or `--agent agy` for other agents.
 Omit `--agent` to open Bash. If the image is missing, the first launch builds it.
 Each sandbox defaults to 4 CPUs and 4 GB RAM. Choose resources and mounts at creation.
 
-In Rex or Herdr, search for **Launch Agent Sandbox…**. Choose an agent and
-whether to share a checkout. Rex uses your host login for agents by default;
-select **Disable host login in agent** to sign in inside the sandbox. Use
-**Start Agent Sandbox…** and **Stop Agent Sandbox…**
-to manage existing sandboxes. See the [palette guide](docs/usage.md#command-palettes).
-For CLI launches, choose either `--rex` or `--herdr`.
+On macOS, open **Launch Agent Sandbox…** in Rex or Herdr. Choose an agent
+and decide whether to share a checkout. Rex uses your host login by default.
+Select **Disable host login in agent** to sign in inside the sandbox.
 
-Watch a Rex launch: [Shell](docs/images/rex-sandbox-demo.mp4) or [Codex](docs/images/rex-sandbox-codex.mp4).
+Use **Start Agent Sandbox…** and **Stop Agent Sandbox…** for existing sandboxes.
+From the CLI, choose one integration with `--rex` or `--herdr`.
+See the [palette guide](docs/usage.md#command-palettes) or watch a Rex launch
+with [Shell](docs/images/rex-sandbox-demo.mp4) or [Codex](docs/images/rex-sandbox-codex.mp4).
 
 ## Choose what to share
 
@@ -88,10 +89,10 @@ agent-sandbox start --name feature --agent codex
 agent-sandbox delete --name feature
 ```
 
-Exiting a terminal leaves the sandbox running. Stopping it keeps guest files;
-starting it opens a new process. Deleting it removes guest-local files and session
-state. With `--rm`, stopping also deletes the sandbox. Export guest-local work
-first.
+Closing a terminal leaves the sandbox running. `stop` keeps guest files
+and `start` opens a new process. `delete` removes guest files and session state.
+
+**With `--rm`, stopping the sandbox deletes it.** Export your work first.
 
 ## Guides
 
