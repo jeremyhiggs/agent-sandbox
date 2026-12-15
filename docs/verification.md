@@ -306,7 +306,11 @@ so test Apple Container on a local Mac before publication.
 CI runs image checks and scans after a successful build. If a runtime
 check fails, CI still scans the image and marks the job as failed.
 
-Pushes, PRs and manual runs use full CI. At **00:00 UTC** each day, CI audits tools and scans all images. Turn on Dependabot alerts, not update PRs.
+Full CI runs on pull requests, pushes to `main` and manual requests.
+A new run for a pull request cancels the previous run for that PR.
+To test a branch before opening a PR, start CI manually.
+
+At **00:00 UTC** each day, CI audits tools and scans all images. Turn on Dependabot alerts, not update PRs.
 
 ## Releases
 
