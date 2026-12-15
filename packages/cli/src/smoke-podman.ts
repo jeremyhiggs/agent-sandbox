@@ -277,8 +277,19 @@ test "$(mise exec -- pnpm --version)" = 12.25.1`;
   }
   assert.equal(await response?.text(), "/workspace");
   cli(["stop", "--name", ephemeral]);
+  // Podman can report a stopped guest while it finishes --rm cleanup.
+  const deadline = performance.now() + 10_000;
+  let remaining = state(ephemeral);
+  while (remaining !== undefined && performance.now() < deadline) {
+    await delay(250);
+    remaining = state(ephemeral);
+  }
+  assert.equal(
+    remaining,
+    undefined,
+    `--rm left ${ephemeral} in state ${remaining}`,
+  );
   await assert.rejects(fetch(url, { signal: AbortSignal.timeout(1000) }));
-  assert.equal(state(ephemeral), undefined);
   console.log(
     "Verified rootless Podman lifecycle, checkout ownership, guest Mise, hc attach and loopback TCP",
   );
