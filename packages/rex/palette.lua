@@ -214,19 +214,16 @@ return function(launcher, rex_cli)
       )
       checkout_error = nil
       if not choice then
-        return nil
+        return state.selected
       elseif choice == back then
-        if state.listing then
-          state.listing = nil
-        else
-          return nil
+        if not state.listing then
+          return state.selected
         end
+        state.listing = nil
       elseif choice == "clear" then
-        return false
-      elseif choice == "load" then
-        load_projects(false, state.root)
-      elseif choice == "refresh" then
-        load_projects(true, state.root)
+        return nil
+      elseif choice == "load" or choice == "refresh" then
+        load_projects(choice == "refresh", state.root)
       elseif choice == "root" then
         local root = enter_path("Search folder on the Rex host", "Find checkouts", state.root)
         if root then
@@ -235,11 +232,10 @@ return function(launcher, rex_cli)
       else
         local path = choice
         if choice == "path" then
-          local previous = state.selected and state.selected.checkout
           path = enter_path(
             "Git checkout path on the Rex host",
             "Share checkout",
-            type(previous) == "string" and previous or nil
+            state.selected and state.selected.checkout
           )
         end
         if path then
@@ -247,7 +243,7 @@ return function(launcher, rex_cli)
           if type(selected.checkout) ~= "string" or (choice ~= "path" and selected.checkout ~= path) then
             checkout_error = "Checkout unavailable — choose another or refresh"
           else
-            return selected.checkout ~= current and selected or false
+            return selected.checkout ~= current and selected or nil
           end
         end
       end
@@ -302,11 +298,8 @@ return function(launcher, rex_cli)
     end
     while true do
       if not program then
-        local items = {}
-        for _, item in ipairs(initial.programs) do
-          items[#items + 1] = { id = item.id, title = item.title }
-        end
-        program = pick("Launch Agent Sandbox: Program", items, ctx.client_id and "Back to command palette" or nil)
+        program =
+          pick("Launch Agent Sandbox: Program", initial.programs, ctx.client_id and "Back to command palette" or nil)
         if not program then
           return
         end
@@ -386,10 +379,7 @@ return function(launcher, rex_cli)
           return launch(choice == "current" and current or choice == "selected" and state.selected or nil)
         end
       elseif choice == "checkout" then
-        local context = choose_checkout(initial, state, env)
-        if context ~= nil then
-          state.selected = context or nil
-        end
+        state.selected = choose_checkout(initial, state, env)
       elseif choice == "name" then
         local value =
           answer(rex.ui.input({ title = "Sandbox name", value = name_for(state.selected), confirm = "Save" }))

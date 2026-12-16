@@ -192,16 +192,15 @@ function registerHerdr(launcher: string): string {
   const modsDir = join(appHome, "mods");
   const operations = ["launch", "start", "stop"];
   const mods = operations.map((operation) => {
-    const name =
-      operation === "launch" ? "agent-sandbox" : `agent-sandbox-${operation}`;
+    const launch = operation === "launch";
+    const name = launch ? "agent-sandbox" : `agent-sandbox-${operation}`;
     const path = join(modsDir, name);
     const owner = `${name}\n`;
-    const files =
-      operation === "launch"
-        ? ["main.js", "mod.json"]
-        : ["main.js", "mod.json", "launcher.js"];
+    const launcherFile = launch ? "main.js" : "launcher.js";
+    const files = ["main.js", "mod.json"];
+    if (!launch) files.push(launcherFile);
     const existed = validateModDirectory(path, owner, files);
-    return { operation, name, path, owner, files, existed };
+    return { operation, name, path, owner, files, launcherFile, existed };
   });
   const source = join(ROOT, "packages/herdr");
   const launcherCode = readFileSync(join(source, "launch/main.js"), "utf8");
@@ -218,18 +217,10 @@ function registerHerdr(launcher: string): string {
     for (const mod of mods) {
       const dir = join(staging, mod.name);
       mkdirSync(dir, { mode: 0o700 });
-      copyFileSync(
-        join(source, mod.operation, "mod.json"),
-        join(dir, "mod.json"),
-      );
-      if (mod.operation === "launch")
-        writeFileSync(join(dir, "main.js"), patched);
-      else {
-        copyFileSync(
-          join(source, mod.operation, "main.js"),
-          join(dir, "main.js"),
-        );
-        writeFileSync(join(dir, "launcher.js"), patched);
+      for (const file of mod.files) {
+        const target = join(dir, file);
+        if (file === mod.launcherFile) writeFileSync(target, patched);
+        else copyFileSync(join(source, mod.operation, file), target);
       }
       writeFileSync(join(dir, HERDR_OWNER), mod.owner, { mode: 0o600 });
       check(herdr, ["check", dir], `Herdr mod check failed (${mod.name})`);

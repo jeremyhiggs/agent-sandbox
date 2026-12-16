@@ -3,7 +3,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  globSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -18,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { copyRuntime } from "../packages/cli/src/runtime-files.ts";
 import { ROOT } from "../packages/cli/src/sandbox.ts";
 import { runtimePlatform } from "./runtime-platform.ts";
 
@@ -28,6 +28,7 @@ function fixture(fn: (root: string, env: NodeJS.ProcessEnv) => void) {
   try {
     const bin = join(root, "bin");
     mkdirSync(bin);
+    writeFileSync(join(bin, "package.json"), '{"type":"commonjs"}');
     const runtime = `#!${process.execPath}
 const fs = require('node:fs'), cp = require('node:child_process');
 const args = process.argv.slice(2);
@@ -153,28 +154,8 @@ function readCalls(env: NodeJS.ProcessEnv): string[][] {
 }
 
 function copyImageInputs(root: string, ...extra: string[]) {
-  for (const file of [
-    "Dockerfile",
-    ".dockerignore",
-    "mise.toml",
-    "mise.lock",
-    "pnpm-workspace.yaml",
-    "packages/cli/src/build-os.ts",
-    "packages/cli/src/paths.ts",
-    "packages/cli/src/runtime.ts",
-    "scripts/process.ts",
-    ...extra,
-    ...globSync(
-      [
-        "packages/cli/image/*.ts",
-        "packages/cli/image/*.json",
-        "packages/cli/image/*.yaml",
-        "packages/cli/image/tools/*/package.json",
-        "packages/cli/image/tools/*/pnpm-lock.yaml",
-      ],
-      { cwd: ROOT },
-    ),
-  ]) {
+  copyRuntime(root);
+  for (const file of extra) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     copyFileSync(join(ROOT, file), join(root, file));
   }
@@ -2157,7 +2138,6 @@ test("repository audit preserves a post-scan metadata command failure", () =>
       "scripts/security.ts",
       "scripts/browser-audit.ts",
       "packages/cli/src/vulnerabilities.ts",
-      ".trivyignore.yaml",
     );
     const result = spawnSync(
       process.execPath,
@@ -2189,7 +2169,6 @@ test("profile scans continue after findings and preserve execution-error precede
       root,
       "packages/cli/src/profiles.ts",
       "packages/cli/src/vulnerabilities.ts",
-      ".trivyignore.yaml",
     );
     const result = spawnSync(
       process.execPath,

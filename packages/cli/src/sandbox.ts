@@ -62,7 +62,7 @@ import {
   prepareBuild,
 } from "./build-os.ts";
 import { importLoginFile, readLoginFile } from "./login.ts";
-import { ROOT } from "./paths.ts";
+import { CACHE_ROOT, ROOT } from "./paths.ts";
 import { registerIntegration } from "./register.ts";
 import {
   engineArgs,
@@ -1080,12 +1080,7 @@ function paletteCheckouts(path?: string, refresh = false) {
   // Keep the default home scan apart from a scan of an explicit home path.
   // The default skips Library. Scan if the cache fails.
   const cache = join(
-    process.env.XDG_CACHE_HOME ||
-      join(
-        homedir(),
-        process.platform === "darwin" ? "Library/Caches" : ".cache",
-      ),
-    "agent-sandbox",
+    CACHE_ROOT,
     "checkouts",
     createHash("sha256")
       .update(JSON.stringify([root, path === undefined]))
