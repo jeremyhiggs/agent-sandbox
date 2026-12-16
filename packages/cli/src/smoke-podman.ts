@@ -35,6 +35,8 @@ const ephemeral = `${name}-ephemeral`;
 const repository = join(root, "repo");
 const checkout = join(root, "linked");
 const home = join(root, "guest-home");
+const writable = join(root, "writable");
+const readable = join(root, "readable");
 for (const key of Object.keys(process.env))
   if (key.startsWith("GIT_")) delete process.env[key];
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
@@ -117,6 +119,11 @@ async function publishFixture(): Promise<number> {
         "--rm",
         "--development-root",
         root,
+        "--no-nested-containers",
+        "--volume",
+        `${writable}:/mount-rw:rw`,
+        "--volume",
+        `${readable}:/mount-ro:ro`,
         "--publish",
         `${port}:8080`,
         "--detach",
@@ -141,6 +148,10 @@ let foreignID: string | undefined;
 try {
   if (!hasPodmanImage(image)) cli(["build", "--profile", "base"]);
   mkdirSync(repository);
+  mkdirSync(writable, { mode: 0o700 });
+  mkdirSync(readable, { mode: 0o700 });
+  writeFileSync(join(writable, "host-file"), "host\n", { mode: 0o600 });
+  writeFileSync(join(readable, "host-file"), "read only\n", { mode: 0o600 });
   mkdirSync(join(home, ".codex"), { recursive: true });
   writeFileSync(join(home, ".codex", "auth.json"), '{"fixture":true}\n', {
     mode: 0o600,
@@ -198,6 +209,8 @@ try {
     `test "$PWD" = "$2"
 test "$(git branch --show-current)" = smoke-linked
 test "$(id -u)" = 1000
+test "$(id -g)" = 1000
+test "$(stat -c %u:%g "$PWD")" = 1000:1000
 test ! -e "$1"
 test -x /usr/local/bin/mise
 grep -q fixture "$CODEX_HOME/auth.json"
@@ -276,11 +289,35 @@ test "$(mise exec -- pnpm --version)" = 12.25.1`;
     if (!response) await delay(250);
   }
   assert.equal(await response?.text(), "/workspace");
+  cli([
+    "shell",
+    "--name",
+    ephemeral,
+    "--exec",
+    "sh",
+    "-ec",
+    `test "$(stat -c %u:%g /mount-rw/host-file /mount-ro/host-file | sort -u)" = 1000:1000
+test "$(cat /mount-ro/host-file)" = "read only"
+if touch /mount-ro/guest-file; then exit 1; fi
+printf "guest\\n" >> /mount-rw/host-file
+touch /mount-rw/guest-file
+mkdir -p "$PNPM_HOME"
+touch "$PNPM_HOME/guest-file"`,
+  ]);
+  assert.equal(
+    readFileSync(join(writable, "host-file"), "utf8"),
+    "host\nguest\n",
+  );
+  for (const path of [writable, readable, join(writable, "guest-file")]) {
+    const { uid, gid } = statSync(path);
+    assert.equal(uid, process.getuid!(), path);
+    assert.equal(gid, process.getgid!(), path);
+  }
   cli(["stop", "--name", ephemeral]);
   assert.equal(state(ephemeral), undefined, "--rm guest survived stop");
   await assert.rejects(fetch(url, { signal: AbortSignal.timeout(1000) }));
   console.log(
-    "Verified rootless Podman lifecycle, checkout ownership, guest Mise, hc attach and loopback TCP",
+    `Verified rootless Podman lifecycle, mounts (host ${process.getuid!()}:${process.getgid!()} to guest 1000:1000), guest Mise, pnpm home, hc attach and loopback TCP`,
   );
 } finally {
   try {

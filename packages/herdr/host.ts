@@ -30,17 +30,37 @@ export function hostHC(labels: Labels, args: string[]): string {
 }
 
 function transport(id: string, labels: Labels): string {
-  if (localEngine() === "podman") return hcTransport(id, labels[PODMAN_LABEL]);
+  if (localEngine() === "podman") return hcTransport(id);
   return labels[VIA_LABEL] || hcTransport(id);
 }
 
-function legacyTransport(machine: Machine, labels: Labels): boolean {
+function legacyTransport(
+  machine: Machine,
+  name: string,
+  labels: Labels,
+): boolean {
   return (
     localEngine() === "podman" &&
     !labels[PODMAN_LABEL] &&
     !!labels[VIA_LABEL] &&
+    labels[VIA_LABEL] === hcTransport(name) &&
     sameTransport(machine, labels[VIA_LABEL])
   );
+}
+
+export function runOnSandbox(
+  name: string,
+  id: string,
+  labels: Labels,
+  args: string[],
+  argv: string[],
+): string {
+  const machine = findMachine(name, labels);
+  if (!machine || !sameTransport(machine, transport(id, labels)))
+    throw new Error(
+      `hc machine transport does not match sandbox: ${name}. Check the Core registration before retrying.`,
+    );
+  return hostHC(labels, [...args, "--on", name, "--", ...argv]);
 }
 
 export function registerSandbox(
@@ -54,7 +74,7 @@ export function registerSandbox(
   const via = transport(id, labels);
   if (existing) {
     if (sameTransport(existing, via)) return;
-    if (!legacyTransport(existing, labels))
+    if (!legacyTransport(existing, name, labels))
       throw new Error(
         `hc machine name already exists with another transport: ${name}`,
       );
@@ -72,7 +92,7 @@ export function unregisterSandbox(
   if (!existing) return;
   if (
     !sameTransport(existing, transport(id, labels)) &&
-    !legacyTransport(existing, labels)
+    !legacyTransport(existing, name, labels)
   )
     throw new Error(`Refusing to remove a different hc transport: ${name}`);
   hostHC(labels, ["machine", "rm", name]);

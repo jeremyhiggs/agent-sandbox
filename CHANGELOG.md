@@ -20,6 +20,11 @@ We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](htt
 - Rex launches use two palettes, with optional name, checkout, and prompt changes. Agent launches use the host login by default, with an option to disable it.
 - Pinned `passt` downloads to Debian Snapshot. The build checks each archive against its SHA-256 hash.
 
+### Fixed
+
+- Herdr checks that the registered transport matches the sandbox before launching a terminal.
+- Rootless Podman provides a writable pnpm home with or without nested containers. Deleting a disposable sandbox tolerates Podman removing it first.
+
 ### Security
 
 - Updated Chrome for Testing to `159.0.8154.59` for Linux arm64 and amd64 security fixes.

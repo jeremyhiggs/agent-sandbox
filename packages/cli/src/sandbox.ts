@@ -39,6 +39,7 @@ import {
   hostHC,
   PODMAN_LABEL,
   registerSandbox,
+  runOnSandbox,
   SPACE_LABEL,
   TAB_LABEL,
   unregisterSandbox,
@@ -724,6 +725,8 @@ export function createSandbox(options: Options): Sandbox {
     );
   if (!options.rex) args.push("--env", "HC_SOCKET=/tmp/agent-hc.sock");
   if (agyAuth) args.push("--env", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true");
+  if (podman || nested)
+    args.push("--env", `PNPM_HOME=${home}/.local/share/pnpm`);
   if (nested) {
     if (podman)
       args.push(
@@ -754,8 +757,6 @@ export function createSandbox(options: Options): Sandbox {
       `XDG_RUNTIME_DIR=${NESTED_RUNTIME}`,
       "--env",
       `CONTAINERS_CONF_OVERRIDE=${NESTED_HOME}/.config/containers/containers.conf`,
-      "--env",
-      `PNPM_HOME=${home}/.local/share/pnpm`,
     );
   }
   for (const port of options.publish ?? [])
@@ -901,7 +902,7 @@ export function stop(name: string, remove = false): void {
       unregisterSandbox(name, id, labels);
     }
   } finally {
-    if (remove) removeGuest(id);
+    if (remove) removeGuest(id, autoRemove);
     else {
       guest("stop", id);
       // Some Podman versions leave --rm guests stopped. Cleanup may also win the race.
@@ -992,7 +993,7 @@ async function workload(
     : argv;
   const created = JSON.parse(
     herdr
-      ? hostHC(labels, [...args, "--on", name, "--", ...managedArgv])
+      ? runOnSandbox(name, id, labels, args, managedArgv)
       : guest("exec", id, "hc", ...args, "--", ...managedArgv),
   );
   const terminalID = herdr

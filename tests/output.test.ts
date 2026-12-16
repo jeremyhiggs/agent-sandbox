@@ -1830,7 +1830,13 @@ else process.exit(98);
     assert.ok(!calls().some((call) => ["rm", "stop"].includes(call[1])));
     delete env.TEST_CORE_DOWN;
     assert.equal(command("delete").status, 0);
-    assert.deepEqual(calls().at(-1), ["--remote=false", "rm", "--force", id]);
+    assert.deepEqual(calls().at(-1), [
+      "--remote=false",
+      "rm",
+      "--force",
+      "--ignore",
+      id,
+    ]);
   }));
 
 test("Podman restart migrates only the saved legacy Herdr registration", () =>
@@ -1852,20 +1858,69 @@ else require('node:fs').appendFileSync(process.env.JSON_TEST_LOG, JSON.stringify
 `,
       { mode: 0o755 },
     );
-    const start = (target: string) =>
+    const start = (target: string, saved = via("json-test")) =>
       invoke(["start", "--name", "json-test", "--exec", "true"], {
         ...env,
-        TEST_TARGET: via(target),
+        TEST_TARGET: target,
+        PODMAN_TEST_LABELS: JSON.stringify({
+          ...JSON.parse(env.PODMAN_TEST_LABELS!),
+          "dev.agent-container.hc-via": saved,
+        }),
       });
     const edits = () => calls().filter(([cmd]) => cmd === "machine");
-    assert.equal(start("different").status, 1);
+    assert.equal(start(via("different")).status, 1);
+    assert.equal(start("unrelated-transport", "unrelated-transport").status, 1);
     assert.deepEqual(edits(), []);
-    const result = start("json-test");
+    const result = start(via("json-test"));
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(edits(), [
       ["machine", "rm", "json-test"],
       ["machine", "add", "--name", "json-test", "--via", via(id)],
     ]);
+  }));
+
+test("Podman Herdr workloads require a registration for the inspected guest", () =>
+  fixture((root, env) => {
+    const { id, calls } = mockPodman(env);
+    env.PODMAN_TEST_LABELS = JSON.stringify({
+      "dev.agent-container.managed": "true",
+      "dev.agent-container.herdr": "true",
+      "dev.agent-container.hc-podman": "stale-podman-path",
+    });
+    writeFileSync(
+      join(root, "bin", "hc"),
+      `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === 'machine' && args[1] === 'ls') {
+  console.log(JSON.stringify({machines: [{name:'json-test', via:true, target:process.env.TEST_TARGET}]}));
+} else if (args[0] === 'run') {
+  require('node:fs').appendFileSync(process.env.JSON_TEST_LOG, JSON.stringify(args) + '\\n');
+  console.log(JSON.stringify({address:'json-test/t7'}));
+} else process.exit(91);
+`,
+      { mode: 0o755 },
+    );
+    delete env.HC_TERMINAL_ID;
+    const shell = (target: string, engine = join(root, "bin", "podman")) =>
+      invoke(["shell", "--name", "json-test", "--detach", "--json"], {
+        ...env,
+        TEST_TARGET: `'${engine}' '--remote=false' 'exec' '-i' '${target}' 'sh' '-c'`,
+      });
+    for (const result of [
+      shell("b".repeat(64)),
+      shell(id, "stale-podman-path"),
+    ]) {
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stdout, /transport does not match sandbox/);
+    }
+    assert.equal(
+      calls().some(([cmd]) => cmd === "run"),
+      false,
+    );
+    const result = shell(id);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).data.address, "json-test/t7");
+    assert.ok(calls().some(([cmd]) => cmd === "run"));
   }));
 
 test("failed Herdr registration deletes only its new container and preserves existing machines", () =>
