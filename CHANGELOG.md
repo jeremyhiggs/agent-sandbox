@@ -27,7 +27,7 @@ We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](htt
 
 ### Security
 
-- Updated Chrome for Testing to `159.0.8154.59` for Linux arm64 and amd64 security fixes.
+- Updated Chrome for Testing to `159.0.8154.107` for Linux arm64 and amd64 security fixes.
 - Updated Node.js to `26.15.0` in the CLI binary and the shared Wolfi image.
   Scans of all five rebuilt Linux x86_64 profiles found no remaining Node issues.
   [Node.js security releases](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases)
