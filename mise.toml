@@ -1,5 +1,5 @@
 [tools]
-node = "24.22.3"
+node = "26.15.0"
 pnpm = "12.25.1"
 biome = "2.6.7"
 "npm:typescript" = "7.0.2"
@@ -8,11 +8,16 @@ trivy = "0.76.2"
 taplo = "0.10.0"
 yq = "4.54.3"
 actionlint = "1.7.12"
+jq = "1.8.2"
+gh = "2.107.0"
+zizmor = "1.32.0"
+vale = "3.30.0"
+jscpd = "5.4.3"
 shellcheck = "0.11.0"
 shfmt = "3.14.1"
 stylua = "2.6.0"
 lua-language-server = "3.19.2"
-apko = "1.5.8"
+apko = "1.5.15"
 container = { version = "1.7.1", os = ["macos"] }
 
 [tool_config]
@@ -21,15 +26,15 @@ locked = true
 [settings.npm]
 package_manager = "aube"
 
-# Image dependencies are passed to Dockerfile by packages/cli/src/sandbox.ts build.
-# OS dependencies and CLI archives have committed locks; refresh explicitly.
+# The build passes these pins to the Dockerfile.
+# OS packages and CLI archives have locks. Refresh them by hand.
 [env]
 IMAGE_MISE_VERSION = "2026.11.7"
-IMAGE_NODE_VERSION = "24.22.3"
+IMAGE_NODE_VERSION = "26.15.0"
 IMAGE_PNPM_VERSION = "12.25.1"
-IMAGE_BROWSER_VERSION = "158.0.8127.107"
-IMAGE_BROWSER_SHA256_ARM64 = "18368baabebfa6cef247752a0c2778f431ed03c3940f64befea8b8fe2cee6d10"
-IMAGE_BROWSER_SHA256_AMD64 = "6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7"
+IMAGE_BROWSER_VERSION = "159.0.8154.107"
+IMAGE_BROWSER_SHA256_ARM64 = "622b5569caf0799a88ce7bea5c962c885f2bf61f9519d2e51dae33c9a9f5b2d4"
+IMAGE_BROWSER_SHA256_AMD64 = "76051ef38b0273029d6593f9a6667e626dc7b7ae1651d036c62986782777bc6c"
 IMAGE_MISE_BASE = "ghcr.io/jdx/mise:2026.11.7@sha256:36a8408d3398aff30a761b4ae57f71f50942d64f4e7ecd5353ffaee7ec4fa63a"
 IMAGE_CODEX_VERSION = "0.167.1"
 IMAGE_OPENCODE_VERSION = "2.2.7"
@@ -37,11 +42,11 @@ IMAGE_CLAUDE_VERSION = "2.1.322"
 IMAGE_AGY_VERSION = "1.5.18"
 IMAGE_AGENT_BROWSER_VERSION = "0.42.0"
 IMAGE_HC_VERSION = "0.1.20"
-IMAGE_GH_VERSION = "2.104.0"
+IMAGE_GH_VERSION = "2.107.0"
 
 [tasks.fmt]
 description = "Format scripts, documentation, and configuration"
-depends = ["fmt:lua"]
+depends = ["fmt:lua", "fmt:native"]
 run = [
   "biome check --write .",
   "node scripts/check-shell.ts --write",
@@ -50,15 +55,49 @@ run = [
 
 [tasks.lint]
 description = "Check scripts, docs, Dockerfile, and CI"
-depends = ["typecheck", "lint:lua"]
+depends = ["typecheck", "lint:lua", "lint:native"]
 run = [
   "biome check .",
   "taplo fmt --check",
   "taplo lint --no-schema",
   "hadolint Dockerfile",
   "actionlint",
+  "bash scripts/lint-workflows.sh",
+  "zizmor --offline --min-severity low .github/workflows",
   "node scripts/check-shell.ts",
+  "mise run lint:smells",
+  "mise run lint:prose",
 ]
+
+[tasks."lint:smells"]
+description = "Report code complexity and duplicate code without a threshold"
+run = [
+  "jscpd --complexity --format typescript,javascript,lua,bash,swift --reporters console packages scripts tests",
+  "jscpd --format typescript,javascript,lua,bash,swift --reporters console --fail-on-empty packages scripts tests",
+]
+
+[tasks."lint:prose"]
+description = "Check docs and source comments with Vale"
+run = "bash scripts/check-prose.sh"
+
+[tasks."test:workflows"]
+run = "bash scripts/test-lint-workflows.sh"
+
+[tasks."fmt:native"]
+description = "Format Swift with the macOS toolchain"
+run = """
+if [ "$(uname -s)" = Darwin ]; then
+  xcrun swift-format format --in-place packages/rex/screenshot-window.swift
+fi
+"""
+
+[tasks."lint:native"]
+description = "Check Swift formatting on macOS"
+run = """
+if [ "$(uname -s)" = Darwin ]; then
+  xcrun swift-format lint --strict packages/rex/screenshot-window.swift
+fi
+"""
 
 [tasks."fmt:lua"]
 description = "Format Rex Lua scripts"
@@ -88,32 +127,42 @@ fi
 
 [tasks.test]
 description = "Run the root and package unit tests"
-run = "node --test 'tests/*.test.ts' 'packages/**/*.test.ts'"
+run = [
+  "node --test 'tests/*.test.ts' 'packages/**/*.test.ts'",
+  "mise run test:workflows",
+]
 
 [tasks.check]
 description = "Check source, types, unit tests, locks, and browser advisories"
-depends = ["lint", "test", "lock:check", "audit:browser"]
+depends = ["check:source", "audit:browser"]
+
+[tasks."check:source"]
+description = "Check source, types, unit tests and locks"
+depends = ["lint", "test", "lock:check"]
 
 [tasks.build]
 description = "Build every image profile with a shared browser base"
 run = "node packages/cli/src/profiles.ts build"
 
+[tasks.cleanup]
+description = "Remove disposable development sandboxes and project build caches"
+run = "node scripts/cleanup.ts"
+
 [tasks.scan]
-description = "Scan all Apple images for vulnerabilities and secrets"
+description = "Scan all local images for vulnerabilities and secrets"
 run = "node packages/cli/src/profiles.ts scan"
 
 [tasks."scan:json"]
-description = "Scan the Apple base image with a JSON CLI result and diagnostics on stderr"
-run = "node packages/cli/src/sandbox.ts scan --engine container --profile base --json"
+description = "Scan the local base image with a JSON CLI result and diagnostics on stderr"
+run = "node packages/cli/src/sandbox.ts scan --profile base --json"
 
 [tasks."test:smoke"]
-description = "Run the CLI, Herdr, and Rex smoke tests on an Apple silicon Mac"
+description = "Test the local CLI, Herdr and Rex"
 alias = "smoke"
-run = [
-  { task = "test:smoke:cli" },
-  { task = "test:smoke:herdr" },
-  { task = "test:smoke:rex" },
-]
+run = """
+mise run test:smoke:cli || exit 1
+mise run test:smoke:herdr && mise run test:smoke:rex
+"""
 
 [tasks."test:nested"]
 description = "Build and run rootless Podman and Compose fixtures, including host port forwarding"
@@ -124,17 +173,52 @@ run = "node packages/cli/src/smoke-nested.ts"
 description = "Install the locked Node type definitions"
 run = "pnpm install --frozen-lockfile --ignore-scripts"
 
-[tasks.install]
-description = "Copy the runtime and install ~/.local/bin/agent-sandbox (--bin-dir/--install-dir PATH to override)"
-run = "node packages/cli/src/install.ts"
+[tasks."release:detect"]
+description = "Detect a manual stable version increase"
+env = { VERSION_FILE = "package.json" }
+run = "bash scripts/release-plan.sh"
+
+[tasks."release:check-notes"]
+run = "bash scripts/release-plan.sh notes"
+
+[tasks."release:prepare"]
+run = "bash scripts/publish-release.sh prepare"
+
+[tasks."release:verify"]
+run = "bash scripts/publish-release.sh verify"
+
+[tasks."test:release"]
+description = "Test version detection and publication guards without publishing"
+run = "node --test tests/release-plan.test.ts"
+
+[tasks.package]
+description = "Build the native SEA and release archive with a SHA-256 manifest"
+depends = ["setup"]
+run = "node scripts/package-release.ts"
+
+[tasks."test:package"]
+description = "Verify and execute the packaged release outside the checkout"
+depends = ["package"]
+run = "node scripts/check-package.ts"
+
+[tasks."test:release-binary"]
+description = "Verify and execute the downloaded native archive without rebuilding"
+run = "node scripts/check-package.ts --smoke"
+
+[tasks."test:package:live"]
+description = "Build a matching image and smoke test the packaged executable"
+depends = ["package"]
+run = "node scripts/check-package.ts --live"
 
 [tasks."test:smoke:cli"]
-description = "Exercise persistent lifecycle, terminals, opt-in mounts, and isolated host hc"
-run = "node packages/cli/src/smoke.ts"
-
-[tasks."test:install"]
-description = "Install this checkout in temporary directories and smoke test its executable"
-run = "node packages/cli/src/smoke-install.ts"
+description = "Exercise the local runtime, persistent lifecycle, terminals and opt-in mounts"
+run = """
+#!/bin/sh
+if [ "$(uname -s)" = Linux ]; then
+  exec node packages/cli/src/smoke-podman.ts "$@"
+fi
+exec node packages/cli/src/smoke.ts "$@"
+"""
 
 [tasks."smoke:cli"]
 description = "Test the installed CLI from a separate linked worktree and verify hc integration"
@@ -152,7 +236,7 @@ alias = "smoke:context:ci"
 run = "node packages/cli/src/smoke-context.ts docker"
 
 [tasks."test:smoke:herdr"]
-description = "Check sandbox space/tab adoption using a hidden Herdr app and isolated Core"
+description = "Test Herdr Core and check space and tab selection on macOS"
 alias = "smoke:herdr"
 run = "node packages/herdr/smoke.ts"
 
@@ -168,6 +252,15 @@ run = "node packages/herdr/screenshots.ts"
 [tasks."screenshots:rex"]
 description = "Capture the checkout picker and lifecycle confirmations in a Rex test window"
 run = "node packages/rex/screenshots.ts"
+
+[tasks."demo:rex"]
+description = "Record a sandbox launch in a disposable Rex server and window"
+tools = { "github:openclaw/Peekaboo" = { version = "4.9.10", asset_pattern = "peekaboo-macos-universal.tar.gz", os = [
+  "macos",
+] }, ffmpeg = { version = "9.1.0", os = [
+  "macos",
+] } }
+run = "node packages/rex/demo.ts"
 
 [tasks."test:codex:live"]
 description = "Live Codex lifecycle: subscription login, shared skills, worktree, reports, commit, shell, restart and cleanup"
@@ -244,7 +337,9 @@ run = "pnpm audit --audit-level=moderate"
 run = "node packages/cli/src/profiles.ts audit"
 
 [tasks."audit:host-tools"]
-description = "Check pinned mise tools against OSV for Medium or higher vulnerabilities"
+description = "Check tool pins with OSV and scan host gh and apko with Trivy"
+# The repository scan can update its Trivy database at the same time.
+env.TRIVY_CACHE_DIR = "{{config_root}}/.artifacts/host-trivy-cache"
 run = "node scripts/mise-audit.ts"
 
 [tasks."audit:repo"]
@@ -270,9 +365,18 @@ run = [
 ]
 
 [tasks."lock:check"]
-description = "Validate package locks, base digests, and CLI version pins"
+description = "Validate package locks, base digests, image versions, and CLI version pins"
 run = [
   "node packages/cli/src/check-locks.ts",
+  "node scripts/image-versions.ts",
   "pnpm install --lockfile-only --frozen-lockfile --ignore-scripts",
   "node packages/cli/src/profiles.ts locks",
 ]
+
+[tasks."image:versions:bump"]
+description = "Increase the versions of profiles with changed image inputs"
+run = "node scripts/image-versions.ts --bump"
+
+[tasks."image:versions:check"]
+description = "Reject image input changes without profile version bumps"
+run = "node scripts/image-versions.ts"

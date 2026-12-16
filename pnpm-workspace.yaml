@@ -3,7 +3,7 @@ packages:
   - packages/*
   - packages/cli/image/tools/*
 
-# Keep the root and each image profile's existing independent dependency graph.
+# Keep a separate graph for the root and each image.
 sharedWorkspaceLockfile: false
 recursiveInstall: false
 
@@ -15,7 +15,7 @@ trustPolicy: no-downgrade
 trustLockfile: false
 blockExoticSubdeps: true
 
-# No dependency or project installation scripts are needed.
+# We do not need install scripts for the project or its dependencies.
 ignoreScripts: true
 allowBuilds: {}
 strictDepBuilds: true

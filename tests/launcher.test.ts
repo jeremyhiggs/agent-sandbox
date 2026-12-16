@@ -23,6 +23,7 @@ import {
   repositoryMounts,
   withSymlinkTargets,
 } from "../packages/cli/src/sandbox.ts";
+import { runtimePlatform } from "./runtime-platform.ts";
 
 function fixture(fn: (root: string) => void) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-test-")));
@@ -58,7 +59,11 @@ if (args[0] === 'exec' && args[2] === 'hc' && args[3] === 'run') console.log(JSO
   );
   return {
     bin,
-    env: { ...process.env, PATH: `${bin}:${dirname(process.execPath)}` },
+    env: {
+      ...process.env,
+      NODE_OPTIONS: runtimePlatform("darwin"),
+      PATH: `${bin}:${dirname(process.execPath)}`,
+    },
     calls: (): string[][] =>
       readFileSync(log, "utf8")
         .trim()
@@ -323,19 +328,23 @@ test("Codex auth sharing mounts only the read-only credential file", () =>
     mkdirSync(join(codex, "sessions"));
     const workspace = join(root, "fixture");
     mkdirSync(workspace);
-    const path = process.env.PATH;
-    process.env.PATH = runtime.env.PATH;
-    try {
-      createSandbox({
-        name: "auth-file",
-        home: root,
-        "mount-codex-auth": true,
-        volume: [`${workspace}:/workspace:ro`],
-        herdr: false,
-      });
-    } finally {
-      process.env.PATH = path;
-    }
+    execFileSync(
+      process.execPath,
+      [
+        join(ROOT, "packages/cli/src/sandbox.ts"),
+        "run",
+        "--name",
+        "auth-file",
+        "--home",
+        root,
+        "--mount-codex-auth",
+        "--volume",
+        `${workspace}:/workspace:ro`,
+        "--exec",
+        "true",
+      ],
+      { env: runtime.env },
+    );
     const calls = runtime.calls();
     const launch = calls.find((args) => args[0] === "run")!;
     const auth = join(codex, "auth.json");
@@ -1107,7 +1116,12 @@ test("CLI selections launch the requested executable without implicit host-state
       );
       const calls = runtime.calls();
       const launch = calls.find((args) => args[0] === "run")!;
-      assert.equal(launch.at(-1), `agent-sandbox:${image}`);
+      assert.match(
+        launch.at(-1)!,
+        new RegExp(
+          `^agent-sandbox:${image}-v[0-9]+[.][0-9]+[.][0-9]+-(arm64|x64)-[a-f0-9]{64}$`,
+        ),
+      );
       assert.deepEqual(
         launch.flatMap((arg, index) =>
           arg === "--volume" ? [launch[index + 1]] : [],

@@ -1,11 +1,9 @@
 # Reproducible dependencies
 
 Normal builds consume committed versions, hashes and dependency graphs. Refresh
-them deliberately; launching a sandbox does not update them. This guide covers
-[lock inputs](#what-is-locked), [refreshing](#refresh-the-locks),
-[security policy](#vulnerability-checks) and [rebuild limits](#limits).
+them deliberately; launching a sandbox does not update them. See [lock inputs](#lock-inputs), [how to refresh](#refresh-the-locks), [scan rules](#vulnerability-checks) and [build limits](#limits).
 
-## What is locked
+## Lock inputs
 
 | Input                                   | Lock source                                                         | Verification                                        |
 | --------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------- |
@@ -18,63 +16,53 @@ them deliberately; launching a sandbox does not update them. This guide covers
 | Chrome                                  | Version and both architecture hashes in `mise.toml`                 | Archive SHA-256                                     |
 | Repository Node dependencies            | Root `pnpm-lock.yaml`                                               | Frozen install                                      |
 
-`mise run lock:check` checks version agreement, architecture locks, archive
-metadata and frozen graphs. Apko also rejects a recipe that no longer matches
-its lock. The native lock records resolved versions, architectures, URLs and
-checksums; package verification uses apko's lock and repository verification.
+`mise run lock:check` checks tool versions, platform locks, archive data and frozen graphs. Apko rejects a recipe that does not match its lock. The native lock lists exact versions, platforms, URLs and hashes. Apko uses the lock and checks its package repo.
 
-Host native tools run only after their locked archive hashes are checked. No
-mutable remote installer is piped into a shell. npm tools use mise's aube backend
-with frozen graphs and integrity checks. CI verifies the mise bootstrap binary's
-SHA-256 before execution and installs into a fresh tool directory without caching.
+Check the archive hash before running any host native tool. Never pipe a mutable remote installer into a shell. Mise uses Aube to install npm tools with frozen graphs and hash checks. CI checks the Mise binary's SHA-256 before it runs. It installs tools in a fresh folder with no cache.
 
-Podman comes from the Wolfi lock. The base image extracts the pasta executable
-from the verified Debian archive without installing a Debian package. Podman
-Compose and python-dotenv are extracted from verified wheels without running
-install hooks. PyYAML comes from the Wolfi lock.
+The Wolfi lock pins guest Podman and PyYAML. The build checks the SHA-256
+of the `passt` archive from Debian Snapshot before it extracts pasta.
+It also checks the Podman Compose and python-dotenv wheels before unpacking
+them. It runs no install hooks.
 
 `pnpm-workspace.yaml` applies to the root and all four image profiles. It disables
 package lifecycle scripts, rejects exotic transitive sources and trust
 downgrades, requires publication metadata and a seven-day release cooldown, and
-verifies store integrity. Frozen installs still enforce these rules. Each
-profile has its own graph; a root install does not recursively install profiles.
+verifies store integrity. Frozen installs still enforce these rules. Each profile has its own graph. A root install does not install the profiles.
 
-## Dockerfile and Apple container builds
+## Image builds
 
-Both engines use the same Dockerfile. The host runs apko for its own architecture
-and prepares one locked OS filesystem. Each CI architecture uses a matching
-native runner.
+Podman, Apple Container and Docker use the same Dockerfile.
+On the host, apko builds one OS layer from the lock for that CPU.
+CI uses a native runner for each CPU.
 
-Apko writes an OCI layout in a private temporary directory and retains SPDX SBOMs
-under `.artifacts/apko/sbom/`. The build script atomically publishes its single
-OS layer as a digest-named gzip archive. Concurrent builds use separate work
-directories; a batch build reuses one prepared archive across profiles.
+Each build gets a private folder for the OCI layout. Apko saves SPDX SBOMs
+in `.artifacts/apko/sbom/`. The build script names the gzip archive after
+the layer digest and publishes it with an atomic rename. A batch build
+reuses that archive across profiles.
 
 The Dockerfile starts from `scratch`, adds that archive, copies the mise binary
 from its pinned OCI image, then installs pnpm, Chrome and the selected agent.
 Apple builds need no Docker daemon or intermediate image registry. Docker builds
 use the builder's bundled frontend.
 
-The build context allows only generated OS archives and declared image inputs.
-It excludes other `.artifacts/` files, checkout contents, user state and installed
-dependencies beneath `packages/cli/image/tools/`. Context and inventory checks are described
-in [verification](verification.md). Packages installed later inside a sandbox
-are outside the image's exact inventory guarantee.
+Only generated OS archives and declared image inputs enter the build context.
+See [how we check images](verification.md#images-and-reproducibility).
 
 ## Refresh the locks
 
-Run refresh commands only when intentionally changing dependencies. Normal
-installation uses `mise install` and frozen project setup.
+Refresh locks only to change dependencies. For normal setup, use `mise install` and the frozen setup task.
 
 ### Host tools
 
-After changing `[tools]` versions in `mise.toml`, regenerate the lock and npm
-sidecars, then review their diff:
+After changing a host pin in `mise.toml`, refresh that tool's platform locks.
+These commands refresh the apko pin and verify the new lock.
 
 ```sh
-mise lock --upgrade --platform linux-x64,linux-arm64,macos-arm64
+mise lock --platform linux-x64,linux-arm64,macos-arm64 apko
 mise install
 mise run fmt
+mise run image:versions:bump
 mise run lock:check
 ```
 
@@ -88,6 +76,7 @@ Edit `packages/cli/image/apko.yaml`, keeping Node and gh versions consistent wit
 ```sh
 mise run fmt
 mise run lock:update
+mise run image:versions:bump
 mise run lock:check
 ```
 
@@ -97,65 +86,95 @@ and committed lock without resolving new versions.
 
 ### Image tools and Chrome
 
-After changing `IMAGE_*` tool versions in `mise.toml`:
+Use this sequence after changing pnpm, hc or the Node-based agent tools.
 
 ```sh
 mise run lock:tools
+mise run image:versions:bump
 mise run lock:check
 ```
 
-`lock:tools` refreshes the native Linux pnpm and hc archive pins and the four
-pnpm graphs. It verifies pnpm archives against GitHub release checksums and hc
-archives against the vendor manifest. To update `agy`, verify both
-versioned Linux archives against Google's platform manifest SHA-512 hashes,
-then store their URLs and SHA-256 hashes in `packages/cli/image/artifacts.json` and update
-`IMAGE_AGY_VERSION` in `mise.toml`. Update the pasta and Compose
-wheel pins in `packages/cli/image/artifacts.json` when refreshing those dependencies. For
-Chrome, update its version and both architecture hashes in `mise.toml`, then
-run `mise run audit:browser` and the image browser checks.
-The audit reports Google's published Linux stable security fixes. A newer release
-alone does not require a pin update. Verify archives before extraction or execution.
+`lock:tools` refreshes the Linux pnpm and hc archive pins and four pnpm graphs.
+It verifies pnpm against GitHub release checksums and hc against its vendor manifest.
+
+- For Antigravity, check both Linux archives against Google's SHA-512 manifest.
+  Record their URLs and SHA-256 hashes in `packages/cli/image/artifacts.json`.
+  Update `IMAGE_AGY_VERSION` in `mise.toml`.
+- For pasta and Compose, update their pins in `packages/cli/image/artifacts.json`.
+- For Chrome, update the version and both architecture hashes in `mise.toml`.
+  Run `mise run audit:browser` and the image browser checks. A newer release
+  alone does not require a pin update.
+
+Check the hash before you unpack or run an archive.
 
 After any refresh, review the changed pins and run the applicable
-[source, audit, image and launcher checks](verification.md#checks). Commit all
-related manifests, locks and sidecars together; do not rely on focused lock checks
-as the complete pre-push validation.
+[image version bump](#image-versions) and
+[source, audit, image and launcher checks](verification.md#checks). Commit all related manifests, locks and sidecars together. Lock checks alone do not cover the pre-push checks.
+
+## Image versions
+
+Each profile has its own SemVer and input fingerprint in `packages/cli/image/versions.json`. If you change build inputs or locked tools, run:
+
+```sh
+mise run image:versions:bump
+mise run image:versions:check
+```
+
+The bump task increments the patch version of affected profiles only. Changes
+to shared base inputs affect all profiles. CLI-only changes do not need an image
+version bump. The launcher rejects stale fingerprints. The check also compares
+versions against the Git baseline (PR base or prior push in CI). If the matching
+image is absent, the next launch builds it. Existing sandboxes keep their images.
 
 ## Vulnerability checks
 
-`mise run audit` checks the root and image-tool pnpm graphs and the pinned mise
-tools against OSV, scans the repository with Trivy and checks Chrome advisories.
-`mise run scan` scans all built profiles.
-Build first. See [image check commands](verification.md#image-checks) for Docker
-and Apple Container variants.
+Run `mise run audit` to check the root and image pnpm graphs, pinned Mise
+tools and Chrome advisories. The task uses pnpm audit, OSV and Trivy.
+Trivy scans the repo and the host copies of gh and apko.
 
-Dependency vulnerabilities at Moderate or Medium and above fail even without a
-fix. Image scans also block High and Critical secret findings. The approved
-Trivy exception in `.trivyignore.yaml` is:
+Build the images first, then run `mise run scan` to scan each profile
+in the local image store. See the [image check commands](verification.md#image-checks).
 
-| Field    | Scope                                                                                      |
-| -------- | ------------------------------------------------------------------------------------------ |
-| Advisory | [CVE-2026-112366 / GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) |
-| Package  | `picomatch@4.0.7`, bundled in the image's pnpm 12.25.1                                     |
-| Path     | `opt/pnpm/dist/node_modules/picomatch/package.json`                                        |
-| Expiry   | 2026-12-18                                                                                 |
+A dependency issue rated Moderate or Medium or higher blocks the release,
+even if there is no fix. Image scans also block High and Critical secret
+findings. The exception in `.trivyignore.yaml` applies only to the package
+and path below.
 
-Keep the exception scoped to this bundled package and path. Remove it when a
-fixed pnpm distribution is available; do not silently extend it or ignore
-all unfixed findings. Complete reports retain suppressed and lower-severity
-findings. CI preserves reports and SBOMs; see [report locations](verification.md#reports-and-scan-coverage).
+| Field    | Scope                                                               |
+| -------- | ------------------------------------------------------------------- |
+| Advisory | [CVE-2026-112366](https://nvd.nist.gov/vuln/detail/cve-2026-112366) |
+| Package  | `picomatch@4.0.7`, bundled in the image's pnpm 12.25.1              |
+| Path     | `opt/pnpm/dist/node_modules/picomatch/package.json`                 |
+| Expiry   | 2026-12-18                                                          |
 
-Hashes establish artifact integrity, not complete vulnerability coverage. Trivy
-coverage of downloaded native binaries and Chrome is limited. The Chrome audit
-checks Google's Linux desktop stable release notes for published security fixes
-after the pinned version. Findings at Medium or higher fail the audit. Unpublished
-or unrated fixes have no severity match.
+Remove the exception once pnpm ships a fix. Keep the approved expiry and
+scope until then. CI saves SBOMs and full reports, including suppressed
+and lower severity findings. See [where to find them](verification.md#reports-and-scan-coverage).
+
+### Known dependency issues
+
+- The pnpm `12.29.0` Linux x86_64 archive also bundles `picomatch@4.0.7`.
+  The image exception for CVE-2026-112366 expires on December 18, 2026.
+- Host gh 2.107.0 and apko 1.5.15 link `golang.org/x/net` v0.63.0.
+  Version v0.64.0 fixes [hostname processing](https://pkg.go.dev/vuln/GO-2026-7051)
+  and [HTTP/2 trailer handling](https://pkg.go.dev/vuln/GO-2026-7052).
+  The release script uses gh to contact GitHub. Local and CI builds use
+  apko to fetch packages from the locked Wolfi repository. Both tools
+  act as clients. Review hostnames in recipe and lock changes because
+  a malicious hostname can consume CPU.
+  The Wolfi guest packages for gh and Git LFS include both fixes.
+  Run `mise run audit:host-tools` to check tool versions with Mise and
+  the Go modules in the host binaries with Trivy.
+- The host tool audit reports the macOS FFmpeg pin as unchecked because OSV
+  lacks coverage for its Conda package.
+
+Hashes show that files match their pins. They do not prove that files lack flaws. Trivy does not cover every native download or Chrome fix. The Chrome audit reads Google's Linux desktop stable release notes. It fails on newer fixes at Medium or higher. It cannot match fixes with no public severity rating.
 
 ## Limits
 
 - Exact package locks do not guarantee byte-identical final OCI images. Later
   installation metadata and timestamps can vary.
-- Locks do not retain withdrawn packages. Missing pinned artifacts make builds
+- Locks do not keep withdrawn packages. Missing pinned artifacts make builds
   fail rather than silently upgrade. Long-term rebuilds need retained images,
   caches, mirrors or snapshot repositories. See
   [Chainguard's package retention policy](https://www.chainguard.dev/docs/chainguard/containers/building-and-modifying/packages/package-model).

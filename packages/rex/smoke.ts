@@ -15,18 +15,15 @@ import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { run } from "../../scripts/process.ts";
 import {
+  developmentArgs,
   requireSmokeHost,
   requireSmokeImage,
+  smokeGuest,
 } from "../../scripts/smoke-preflight.ts";
 import { CLI_ENTRY } from "../cli/src/paths.ts";
 import { findRexBinary } from "./session.ts";
 
 type Terminal = { rex_session: string; terminal: string };
-type Container = {
-  configuration: { id: string; labels: Record<string, string> };
-  status: { state: string };
-};
-
 async function waitFor(description: string, ready: () => boolean) {
   const deadline = Date.now() + 12_000;
   while (!ready()) {
@@ -59,16 +56,14 @@ const cli = (command: string, ...args: string[]) =>
   JSON.parse(
     execFileSync(
       process.execPath,
-      [CLI_ENTRY, command, "--json", "--name", name, ...args],
+      [
+        CLI_ENTRY,
+        ...developmentArgs([command, "--json", "--name", name, ...args]),
+      ],
       options,
     ),
   ).data;
-const container = () =>
-  (
-    JSON.parse(
-      run("container", ["ls", "--all", "--format", "json"]),
-    ) as Container[]
-  ).find((entry) => entry.configuration.id === name);
+const container = () => smokeGuest(name);
 const expectOutput = (block: string, expected: string) =>
   waitFor(expected, () =>
     rex("capture", "-b", block, "--trim").includes(expected),
@@ -107,6 +102,11 @@ try {
     return existsSync(socket);
   });
   assert.equal(JSON.parse(rex("whoami", "--json")).endpoint, endpoint);
+  rex(
+    "do",
+    join(import.meta.dirname, "palette.test.lua"),
+    `palette=${join(import.meta.dirname, "palette.lua")}`,
+  );
 
   attemptedLaunch = true;
   const launched: Terminal = cli(
@@ -125,7 +125,7 @@ try {
   rex("send", "-b", launched.terminal, "--", "ping-from-rex");
   rex("send-key", "-b", launched.terminal, "enter");
   await expectOutput(launched.terminal, "REPLY:ping-from-rex");
-  assert.equal(container()?.status.state, "running");
+  assert.equal(container()?.state, "running");
 
   const second: Terminal = cli(
     "shell",
@@ -138,7 +138,7 @@ try {
   assert.notEqual(second.terminal, launched.terminal);
   await expectOutput(second.terminal, "SECOND_PANE_OK");
   cli("stop");
-  assert.equal(container()?.status.state, "stopped");
+  assert.equal(container()?.state, "stopped");
 
   const restarted: Terminal = cli(
     "start",
@@ -151,7 +151,7 @@ try {
   assert.notEqual(restarted.terminal, second.terminal);
   assert.notEqual(restarted.terminal, launched.terminal);
   await expectOutput(restarted.terminal, "RESTARTED_OK");
-  assert.equal(container()?.status.state, "running");
+  assert.equal(container()?.state, "running");
 
   cli("delete");
   assert.equal(container(), undefined);
@@ -164,11 +164,11 @@ try {
     const leftover = attemptedLaunch ? container() : undefined;
     if (leftover) {
       assert.equal(
-        leftover.configuration.labels["dev.agent-container.rex-server"],
+        leftover.labels["dev.agent-container.rex-server"],
         endpoint,
         "Refusing to delete a sandbox from another test",
       );
-      run("container", ["delete", "--force", name]);
+      cli("delete");
     }
   } finally {
     if (server?.pid && server.exitCode === null && server.signalCode === null) {

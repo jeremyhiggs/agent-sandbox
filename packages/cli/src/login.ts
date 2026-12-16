@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { TOKEN_FILE } from "./agy-auth.ts";
+import { engineArgs } from "./runtime.ts";
 
 export type FileLoginAgent = "claude" | "opencode";
 
@@ -34,39 +36,46 @@ export function importLoginFile(
   container: string,
   name: string,
   home: string,
-  agent: FileLoginAgent,
+  agent: FileLoginAgent | "agy",
   contents: string,
 ): void {
-  const directory = join(home, ".claude");
+  const agy = agent === "agy";
+  const directory = join(home, agy ? ".gemini/antigravity-cli" : ".claude");
+  const paths =
+    agent === "opencode"
+      ? []
+      : [
+          ...(agy ? [join(home, ".gemini")] : []),
+          directory,
+          join(directory, agy ? TOKEN_FILE : "settings.json"),
+        ];
   const script =
-    agent === "claude"
-      ? `umask 077
-set -C
-test ! -L "$1"
-test ! -L "$2"
+    agent === "opencode"
+      ? "cd / && exec opencode auth import --standalone"
+      : `set -C
+for path do test ! -L "$path"; done
+if [ "$#" -eq 3 ]; then shift; fi
 mkdir -p "$1"
-cat > "$2"`
-      : `umask 077
-cd /
-exec opencode auth import --standalone`;
+cat > "$2"`;
+  const command = agy ? "copy-agy-auth" : "import-login";
+  // Keep credentials out of arguments and logs, including on failure.
+  const args = [
+    "exec",
+    "-i",
+    name,
+    "sh",
+    "-ec",
+    "umask 077\n" + script,
+    command,
+    ...paths,
+  ];
   try {
-    execFileSync(
-      container,
-      [
-        "exec",
-        "-i",
-        name,
-        "sh",
-        "-ec",
-        script,
-        "import-login",
-        ...(agent === "claude"
-          ? [directory, join(directory, "settings.json")]
-          : []),
-      ],
-      { input: contents, stdio: ["pipe", "ignore", "ignore"] },
-    );
+    execFileSync(container, engineArgs(container, args), {
+      input: contents,
+      stdio: ["pipe", "ignore", "ignore"],
+    });
   } catch {
-    throw new Error(`Could not import the ${agent} login into the sandbox`);
+    const action = agy ? "copy the Antigravity" : `import the ${agent}`;
+    throw new Error(`Could not ${action} login into the sandbox`);
   }
 }

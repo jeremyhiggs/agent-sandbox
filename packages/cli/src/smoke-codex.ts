@@ -187,7 +187,7 @@ try {
   );
   const baseline = command("git", ["rev-parse", "HEAD"]).trim();
   writeFileSync(join(root, "host-only.txt"), "This file must not be shared.\n");
-  // Raw input avoids the host terminal's canonical line-length limit on reports.
+  // Use raw input to avoid the host terminal's line length limit for reports.
   const collector = `const fs=require('node:fs'); process.stdin.setRawMode(true); const rl=require('node:readline').createInterface({input:process.stdin}); rl.on('line',text=>{fs.appendFileSync(${JSON.stringify(receipts)},JSON.stringify({text})+String.fromCharCode(10));console.log('ORCHESTRATOR_RECEIVED '+text);}); fs.writeFileSync(${JSON.stringify(receipts)},''); console.log('ORCHESTRATOR_READY');`;
   parent = JSON.parse(
     hc([

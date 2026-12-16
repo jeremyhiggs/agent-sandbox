@@ -2,17 +2,21 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { failureExitCode } from "../../../scripts/process.ts";
 import { PROFILE_PACKAGES, PROFILES } from "../image/packages.ts";
-import { buildImage, prepareBuild } from "./build-os.ts";
+import { buildImage, defaultImage, prepareBuild } from "./build-os.ts";
 import { CLI_DIR } from "./paths.ts";
+import { engineArgs, ensureRootlessPodman, selectEngine } from "./runtime.ts";
 import { POLICY_EXIT_CODE, scanImage } from "./vulnerabilities.ts";
 
-const [command, engine = "container"] = process.argv.slice(2);
-if (!["container", "docker"].includes(engine))
-  throw new Error("Use container or docker");
+const [command, requested] = process.argv.slice(2);
+const engine = selectEngine(requested, true);
+if (engine === "podman" && ["build", "check", "scan"].includes(command))
+  ensureRootlessPodman();
 const failed: { profile: string; exitCode: number }[] = [];
 const osArchive = command === "build" ? prepareBuild() : undefined;
 for (const profile of PROFILES) {
-  const image = `agent-sandbox:${profile}`;
+  const image = ["build", "check", "scan"].includes(command)
+    ? defaultImage(profile)
+    : profile;
   if (osArchive) {
     console.log(`\nbuild: ${image}`);
     buildImage({ engine, profile }, osArchive);
@@ -40,17 +44,20 @@ for (const profile of PROFILES) {
     runProfile = () =>
       execFileSync(
         engine,
-        [
+        engineArgs(engine, [
           "run",
           "--rm",
-          ...(engine === "docker" ? ["--pull=never"] : []),
+          ...(engine !== "container" ? ["--pull=never"] : []),
           image,
           "node",
           "/opt/agent-sandbox/check.ts",
-        ],
+        ]),
         { stdio: "inherit" },
       );
-  } else throw new Error("Use build|check|scan|audit|locks [container|docker]");
+  } else
+    throw new Error(
+      "Use build|check|scan|audit|locks [container|docker|podman]",
+    );
   console.log(`\n${command}: ${image}`);
   try {
     runProfile();

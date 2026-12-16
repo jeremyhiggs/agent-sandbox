@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { scanWithTrivy } from "../packages/cli/src/vulnerabilities.ts";
+import { executable } from "./process.ts";
 
 type ToolVersion = { tool: string; version: string };
 type Finding = ToolVersion & {
@@ -16,7 +25,7 @@ const lock: { tools: Record<string, { backend: string; version: string }[]> } =
   JSON.parse(
     execFileSync("taplo", ["get", "-f", "mise.lock", "-o", "json"], options),
   );
-// Explicit backends let Linux audit macOS-only pins without installing them.
+// Name each backend so Linux can audit Mac pins without installing them.
 const pins = Object.values(lock.tools).flatMap((entries) =>
   entries.map(({ backend, version }) => `${backend}@${version}`),
 );
@@ -62,3 +71,13 @@ console.log(
   `OSV reported ${blocking.length} Medium or higher findings and ${report.vulnerabilities.length - blocking.length} lower or unrated findings. See .artifacts/mise-audit.json.`,
 );
 process.exitCode = blocking.length ? 1 : 0;
+
+// OSV checks tool releases. Inspect the modules in the installed Go binaries too.
+const binaries = mkdtempSync(join(tmpdir(), "sandbox-host-tools-"));
+try {
+  for (const tool of ["gh", "apko"])
+    copyFileSync(executable(tool), join(binaries, tool));
+  scanWithTrivy("rootfs", [binaries], join(dir, "vulnerabilities-host.json"));
+} finally {
+  rmSync(binaries, { recursive: true, force: true });
+}

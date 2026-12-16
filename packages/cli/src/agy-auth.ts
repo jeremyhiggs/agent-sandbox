@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const TOKEN_FILE = "antigravity-oauth-token";
+export const TOKEN_FILE = "antigravity-oauth-token";
 
 export function readAgyAuth(home: string): string {
   const path = join(home, ".gemini", "antigravity-cli", TOKEN_FILE);
@@ -61,41 +61,4 @@ export function readAgyAuth(home: string): string {
     );
   }
   return contents;
-}
-
-export function copyAgyAuth(
-  container: string,
-  name: string,
-  home: string,
-  contents: string,
-): void {
-  const gemini = join(home, ".gemini");
-  const directory = join(gemini, "antigravity-cli");
-  try {
-    // Keep credentials out of process arguments and diagnostics.
-    execFileSync(
-      container,
-      [
-        "exec",
-        "-i",
-        name,
-        "sh",
-        "-ec",
-        `umask 077
-set -C
-test ! -L "$1"
-test ! -L "$2"
-test ! -L "$3"
-mkdir -p "$2"
-cat > "$3"`,
-        "copy-agy-auth",
-        gemini,
-        directory,
-        join(directory, TOKEN_FILE),
-      ],
-      { input: contents, stdio: ["pipe", "ignore", "ignore"] },
-    );
-  } catch {
-    throw new Error("Could not copy the Antigravity login into the sandbox");
-  }
 }

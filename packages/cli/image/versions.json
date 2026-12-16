@@ -1,0 +1,22 @@
+{
+  "agy": {
+    "digest": "6b858ccf1a90aef5f17aa3535442c6d1a7e327449fb3ee844f1c34ec465280bf",
+    "version": "1.0.7"
+  },
+  "base": {
+    "digest": "301330150c3b3a82c0c1e3af1908aee1f0d33619919db22f3800030037601b62",
+    "version": "1.0.7"
+  },
+  "claude": {
+    "digest": "4f7a74e12faecb1bf0538a37973c12c9848c30e19e22268a9f5484617d215808",
+    "version": "1.0.7"
+  },
+  "codex": {
+    "digest": "3f11995632c362a15c1fe61352363febfdee0488ce2a1d7c1b220465d08424c9",
+    "version": "1.0.7"
+  },
+  "opencode": {
+    "digest": "de6bd2efeba8f70d3dc4b5af156ffaf19bad4cc7ad854aa1732f209d74c31e9e",
+    "version": "1.0.7"
+  }
+}

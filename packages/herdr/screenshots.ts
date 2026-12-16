@@ -132,7 +132,7 @@ try {
   );
   writeFileSync(
     join(bin, "agent-sandbox"),
-    `#!/bin/sh\nexport HOME=${quote(homedir())} HC_SESSION=${quote(env.HC_SESSION!)} HC_SOCKET=${quote(env.HC_SOCKET!)}\nif [ "$1" = run ]; then set -- "$@" ${quote(`--home=${home}`)}; fi\nexec ${quote(process.execPath)} ${quote(CLI_ENTRY)} "$@"\n`,
+    `#!/bin/sh\nexport HOME=${quote(homedir())} HC_SESSION=${quote(env.HC_SESSION!)} HC_SOCKET=${quote(env.HC_SOCKET!)}\nif [ "$1" = run ]; then set -- "$@" ${quote(`--home=${home}`)} ${quote(`--development-root=${ROOT}`)}; fi\nexec ${quote(process.execPath)} ${quote(CLI_ENTRY)} "$@"\n`,
     { mode: 0o700 },
   );
   for (const operation of ["", "-stop", "-start"]) {

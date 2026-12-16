@@ -12,7 +12,8 @@ import { join } from "node:path";
 
 import { failureExitCode, run } from "../../../scripts/process.ts";
 
-import { ROOT } from "./paths.ts";
+import { BUILD_ARTIFACTS, ROOT } from "./paths.ts";
+import { runEngine } from "./runtime.ts";
 
 const ignorefile = join(ROOT, ".trivyignore.yaml");
 const severities = "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL";
@@ -85,7 +86,7 @@ export function checkVulnerabilities(
 }
 
 export function scanWithTrivy(
-  command: "fs" | "image",
+  command: "fs" | "image" | "rootfs",
   args: string[] | (() => string[]),
   report: string,
   stdout: 1 | 2 = 1,
@@ -172,7 +173,7 @@ export function scanWithTrivy(
 }
 
 export function scanImage(engine: string, image: string, json = false): string {
-  const artifacts = join(ROOT, ".artifacts");
+  const artifacts = BUILD_ARTIFACTS;
   mkdirSync(artifacts, { recursive: true });
   const report = join(
     artifacts,
@@ -183,18 +184,11 @@ export function scanImage(engine: string, image: string, json = false): string {
     return scanWithTrivy(
       "image",
       () => {
-        if (engine === "container") {
-          // Apple exports an OCI tar; Trivy expects an unpacked OCI layout.
-          temp = mkdtempSync(join(tmpdir(), "codex-image-"));
-          const archive = join(temp, "image.tar");
-          run(engine, ["image", "save", "--output", archive, image]);
-          const input = join(temp, "oci");
-          mkdirSync(input);
-          run("tar", ["-xf", archive, "-C", input]);
-          rmSync(archive);
-          return ["--input", input];
-        } else {
-          const identity = run("docker", [
+        temp = mkdtempSync(join(tmpdir(), "sandbox-image-"));
+        const archive = join(temp, "image.tar");
+        let source = image;
+        if (engine !== "container") {
+          const identity = runEngine(engine, [
             "image",
             "inspect",
             "--format",
@@ -203,15 +197,28 @@ export function scanImage(engine: string, image: string, json = false): string {
           ]).trim();
           const [id, platform] = identity.split(/\s+/);
           if (!id || !platform)
-            throw new Error("Docker returned no image identity/platform");
+            throw new Error(`${engine} returned no image identity/platform`);
           (json ? console.error : console.log)(
-            `Scanning Docker image ${id} (${platform})`,
+            `Scanning ${engine === "docker" ? "Docker" : "Podman"} image ${id} (${platform})`,
           );
-          temp = mkdtempSync(join(tmpdir(), "codex-image-"));
-          const archive = join(temp, "image.tar");
-          run("docker", ["image", "save", "--output", archive, id]);
-          return ["--input", archive];
+          source = id;
         }
+        runEngine(engine, [
+          "image",
+          "save",
+          "--output",
+          archive,
+          ...(engine === "podman" ? ["--format", "docker-archive"] : []),
+          source,
+        ]);
+        if (engine !== "container") return ["--input", archive];
+
+        // Unpack the Apple image so Trivy can read it.
+        const input = join(temp, "oci");
+        mkdirSync(input);
+        run("tar", ["-xf", archive, "-C", input]);
+        rmSync(archive);
+        return ["--input", input];
       },
       report,
       json ? 2 : 1,

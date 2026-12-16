@@ -1,14 +1,20 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  accessSync,
+  constants,
   type Dirent,
   existsSync,
   lstatSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
+  rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import {
@@ -20,6 +26,7 @@ import {
   resolve,
   sep,
 } from "node:path";
+import { isSea } from "node:sea";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { executable, failureExitCode, run } from "../../../scripts/process.ts";
@@ -30,7 +37,9 @@ import {
   HERDR_LABEL,
   hcTransport,
   hostHC,
+  PODMAN_LABEL,
   registerSandbox,
+  runOnSandbox,
   SPACE_LABEL,
   TAB_LABEL,
   unregisterSandbox,
@@ -44,22 +53,33 @@ import {
   runInRex,
 } from "../../rex/session.ts";
 import { AGENTS, type Agent } from "../image/packages.ts";
-import { copyAgyAuth, readAgyAuth } from "./agy-auth.ts";
+import { readAgyAuth } from "./agy-auth.ts";
 import {
   buildImage,
   DEFAULT_DNS,
+  defaultImage,
   hasLocalImage,
   prepareBuild,
 } from "./build-os.ts";
 import { importLoginFile, readLoginFile } from "./login.ts";
-import { ROOT } from "./paths.ts";
+import { CACHE_ROOT, ROOT } from "./paths.ts";
+import { registerIntegration } from "./register.ts";
+import {
+  engineArgs,
+  ensureRootlessPodman,
+  hasPodmanImage,
+  localEngine,
+  runEngine,
+  selectEngine,
+} from "./runtime.ts";
 import { scanImage } from "./vulnerabilities.ts";
 
 export { quote, run } from "../../../scripts/process.ts";
 export { ROOT } from "./paths.ts";
 export const CODEX_SQLITE_HOME = "/var/lib/agent-sandbox/codex";
 const CODEX_AUTH_FILE = "auth.json";
-const LABEL = "dev.agent-container.managed";
+export const MANAGED_LABEL = "dev.agent-container.managed";
+export const DEV_FIXTURE_LABEL = "dev.agent-container.development-root";
 const LEGACY_LABEL = "dev.codex-sandbox.managed";
 const REX_SESSION_LABEL = "dev.agent-container.rex-session";
 const REX_SERVER_LABEL = "dev.agent-container.rex-server";
@@ -179,7 +199,7 @@ export function withSymlinkTargets(paths: string[], home?: string): string[] {
     else if (info.isDirectory()) {
       if (realpathSync(path) !== path)
         throw new Error(`Skill root cannot use symlinked ancestors: ${path}`);
-      // Only the host's direct skill links approve additional roots. Contents
+      // Only the host's direct skill links approve more roots. Contents
       // of those roots can be writable through a separately shared checkout.
       for (const entry of readdirSync(path, { withFileTypes: true })) {
         const child = join(path, entry.name);
@@ -416,40 +436,6 @@ function requireName(name: string): string {
     );
   return name;
 }
-export type Options = {
-  "mount-git"?: string;
-  "project-root"?: string;
-  "git-name"?: string;
-  "git-email"?: string;
-  home?: string;
-  name?: string;
-  image?: string;
-  cpus?: string;
-  memory?: string;
-  dns?: string;
-  agent?: Agent;
-  herdr: boolean;
-  rex?: boolean;
-  engine?: string;
-  profile?: string;
-  prompt?: string;
-  volume?: string[];
-  publish?: string[];
-  "no-nested-containers"?: boolean;
-  "mount-codex-auth"?: boolean;
-  "copy-agy-auth"?: boolean;
-  "use-host-login"?: boolean;
-  "login-file"?: string;
-  "mount-skills"?: boolean;
-  detach?: boolean;
-  json?: boolean;
-  rm?: boolean;
-  terminal?: string;
-  "hc-session"?: string;
-  "herdr-space"?: string;
-  "herdr-tab"?: string;
-};
-
 type Labels = Record<string, string>;
 
 function rexSession(labels: Labels): RexSession | undefined {
@@ -521,43 +507,106 @@ function gitIdentityEnvironment(
   return values;
 }
 
+const engine = localEngine();
+const podman = engine === "podman";
+const guest = (...args: string[]) => runEngine(engine, args);
+
+type Sandbox = { id: string; labels: Labels };
+
 function isManaged(labels?: Labels): boolean {
-  return labels?.[LABEL] === "true" || labels?.[LEGACY_LABEL] === "true";
+  return (
+    labels?.[MANAGED_LABEL] === "true" ||
+    (!podman && labels?.[LEGACY_LABEL] === "true")
+  );
 }
 
-function sandboxLabels(name: string): Labels {
+export function* listGuests(): Generator<{
+  name: string;
+  labels: Labels;
+  state: string;
+}> {
+  const listing = guest(podman ? "ps" : "ls", "--all", "--format", "json");
+  for (const item of JSON.parse(listing) ?? []) {
+    if (podman)
+      yield {
+        name: item.Names?.[0],
+        labels: item.Labels,
+        state: item.State === "exited" ? "stopped" : item.State,
+      };
+    else
+      yield {
+        name: item.configuration.id,
+        labels: item.configuration.labels,
+        state: item.status.state,
+      };
+  }
+}
+
+function inspectSandbox(name: string): Sandbox & { autoRemove: boolean } {
   requireName(name);
-  const info = JSON.parse(run("container", ["inspect", name]))[0];
-  const labels: Labels = info.configuration.labels ?? {};
-  if (!isManaged(labels))
+  const [info] = JSON.parse(
+    podman ? guest("container", "inspect", name) : guest("inspect", name),
+  );
+  const labels = podman ? info?.Config?.Labels : info?.configuration?.labels;
+  if (
+    !isManaged(labels) ||
+    (podman && (info.Name !== name || !/^[a-f0-9]{64}$/.test(info.Id)))
+  )
     throw new Error(`Guest is not owned by this launcher: ${name}`);
-  return labels;
+  // Use the ID in case a new guest takes this name.
+  return {
+    id: podman ? info.Id : name,
+    labels,
+    autoRemove: podman && info.HostConfig?.AutoRemove === true,
+  };
 }
 
-function prepareNestedSandbox(
-  container: string,
-  name: string,
-  localDirectories: string[] = [],
-): void {
-  run(container, [
+function prepareDirectories(id: string, nested: boolean, paths: string[] = []) {
+  if (nested && podman) {
+    try {
+      // Open TUN as the workload user before the root setup step.
+      guest(
+        "exec",
+        id,
+        "node",
+        "-e",
+        'require("node:fs").openSync(process.argv[1], "r+")',
+        "/dev/net/tun",
+      );
+    } catch (cause) {
+      throw new Error(
+        "Nested Podman needs guest read/write access to /dev/net/tun. Check device permissions and SELinux policy or use --no-nested-containers.",
+        { cause },
+      );
+    }
+  }
+  // Linux lends the inner guest IDs above 1000 and shares the outer
+  // guest hostname. Only the runtime tmpfs needs setup again on restart.
+  let setup = "";
+  if (nested && podman && paths.length)
+    setup = `sed -i 's/^sandbox:.*/sandbox:1001:64536/' /etc/subuid /etc/subgid
+sed -i '1a utsns = "host"' "$CONTAINERS_CONF_OVERRIDE"`;
+  else if (nested && !podman)
+    setup = `chgrp 1000 /dev/net/tun
+chmod 0660 /dev/net/tun`;
+  guest(
     "exec",
     "--user",
     "0",
-    name,
+    id,
     "sh",
     "-ec",
-    `chgrp 1000 /dev/net/tun
-chmod 0660 /dev/net/tun
-mkdir -p "$@"
-chown 1000:1000 "$@"
-chmod 0700 "$1"`,
+    `${setup}
+mkdir -p -- "$@"
+chown -h 1000:1000 -- "$@"
+${nested ? 'chmod 0700 "$1"' : ""}`,
     "prepare-podman",
-    NESTED_RUNTIME,
-    ...localDirectories,
-  ]);
+    ...(nested ? [NESTED_RUNTIME] : []),
+    ...paths,
+  );
 }
 
-export function createSandbox(options: Options): string {
+export function createSandbox(options: Options): Sandbox {
   const name = requireName(options.name ?? "");
   if (options.herdr && name.length > 32)
     throw new Error("--herdr requires a sandbox name of at most 32 characters");
@@ -565,6 +614,10 @@ export function createSandbox(options: Options): string {
     options["mount-git"] !== undefined
       ? checkoutRoot(resolve(options["mount-git"]))
       : undefined;
+  if (checkout?.endsWith("/*"))
+    throw new Error(
+      "Git treats this checkout path as a safe.directory wildcard",
+    );
   const workdir = checkout ?? "/workspace";
   const home = realpathSync(options.home ?? homedir());
   const mounts = mountPlan(checkout, home, options);
@@ -613,20 +666,36 @@ export function createSandbox(options: Options): string {
     agyAuth = readAgyAuth(home);
   }
   const nested = !options["no-nested-containers"];
+  if (
+    podman &&
+    nested &&
+    [
+      "/etc/subuid",
+      "/etc/subgid",
+      NESTED_HOME,
+      NESTED_RUNTIME,
+      "/dev/net/tun",
+    ].some(overlapsMount)
+  )
+    throw new Error("Mounts cannot overlap nested Podman setup files");
   const identity = gitIdentityEnvironment(checkout, options);
   // Keep host-relative paths for shared skills and Codex auth.
   const codex = join(home, ".codex");
   const sharedCodex = options["mount-codex-auth"];
-  const container = executable("container");
+  const container = executable(engine);
   const labels: Labels = {
-    [LABEL]: "true",
+    [MANAGED_LABEL]: "true",
     [HERDR_LABEL]: String(options.herdr),
     [CHECKOUT_LABEL]: workdir,
   };
+  const developmentRoot = options["development-root"];
+  if (developmentRoot)
+    labels[DEV_FIXTURE_LABEL] = realpathSync(developmentRoot);
   if (nested) labels[NESTED_LABEL] = "true";
   const args = [
-    "run",
-    "--detach",
+    ...(podman
+      ? ["create", "--pull=never", "--http-proxy=false"]
+      : ["run", "--detach"]),
     "--name",
     name,
     "--cpus",
@@ -641,28 +710,55 @@ export function createSandbox(options: Options): string {
     "AGENT_BROWSER_SOCKET_DIR=/tmp/agent-browser",
     "--env",
     `CODEX_SQLITE_HOME=${CODEX_SQLITE_HOME}`,
-    "--dns",
-    options.dns ?? DEFAULT_DNS,
   ];
+  if (options.dns || !podman) args.push("--dns", options.dns ?? DEFAULT_DNS);
+  if (podman)
+    args.push("--userns", "keep-id:uid=1000,gid=1000", "--user", "1000:1000");
+  if (podman && checkout)
+    args.push(
+      "--env",
+      "GIT_CONFIG_COUNT=1",
+      "--env",
+      "GIT_CONFIG_KEY_0=safe.directory",
+      "--env",
+      `GIT_CONFIG_VALUE_0=${checkout}`,
+    );
   if (!options.rex) args.push("--env", "HC_SOCKET=/tmp/agent-hc.sock");
   if (agyAuth) args.push("--env", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true");
-  if (nested)
+  if (podman || nested)
+    args.push("--env", `PNPM_HOME=${home}/.local/share/pnpm`);
+  if (nested) {
+    if (podman)
+      args.push(
+        "--device",
+        "/dev/net/tun",
+        "--security-opt",
+        "unmask=/proc/*",
+        "--env",
+        "STORAGE_DRIVER=vfs",
+        "--env",
+        `TMPDIR=${NESTED_RUNTIME}`,
+        "--tmpfs",
+        NESTED_RUNTIME,
+      );
+    else
+      args.push(
+        "--user",
+        "1000:1000",
+        "--masked-path",
+        "NONE",
+        "--read-only-path",
+        "NONE",
+        "--tmpfs",
+        NESTED_RUNTIME,
+      );
     args.push(
-      "--user",
-      "1000:1000",
-      "--masked-path",
-      "NONE",
-      "--read-only-path",
-      "NONE",
-      "--tmpfs",
-      NESTED_RUNTIME,
       "--env",
       `XDG_RUNTIME_DIR=${NESTED_RUNTIME}`,
       "--env",
       `CONTAINERS_CONF_OVERRIDE=${NESTED_HOME}/.config/containers/containers.conf`,
-      "--env",
-      `PNPM_HOME=${home}/.local/share/pnpm`,
     );
+  }
   for (const port of options.publish ?? [])
     args.push("--publish", `127.0.0.1:${port}`);
   if (options.rm) args.push("--rm");
@@ -680,15 +776,19 @@ export function createSandbox(options: Options): string {
       "  Codex auth is read-only: refresh/login cannot save credentials. If auth fails, renew host login and restart a persistent sandbox. With --rm, export work and save a verified handoff before stopping, then recreate it: stopping deletes guest files. Or use a sandbox without --mount-codex-auth for guest-local login. See README authentication limitations.",
     );
   }
-  ensureContainerService(container);
+  if (podman) ensureRootlessPodman();
+  else ensureContainerService(container);
   const profile = options.agent ?? "base";
-  const image = options.image ?? `agent-sandbox:${profile}`;
-  if (options.image === undefined && !hasLocalImage(container, image)) {
+  const image = options.image ?? defaultImage(profile);
+  if (
+    options.image === undefined &&
+    !(podman ? hasPodmanImage(image) : hasLocalImage(container, image))
+  ) {
     console.error(
       `Building missing image ${image}. The first launch may take a few minutes.`,
     );
     try {
-      buildImage({ profile, dns: options.dns }, prepareBuild(2), 2);
+      buildImage({ engine, profile, dns: options.dns }, prepareBuild(2), 2);
     } catch (cause) {
       throw Object.assign(
         new Error(
@@ -704,41 +804,53 @@ export function createSandbox(options: Options): string {
     labels[REX_SESSION_LABEL] = rex.rex_session;
     labels[REX_SERVER_LABEL] = rex.rex_server;
     if (options.rm) labels[REX_AUTO_REMOVE_LABEL] = "true";
-  } else {
+  } else if (!podman || options.herdr) {
     labels[CORE_LABEL] =
       options["hc-session"] ?? process.env.HC_SESSION ?? "default";
     labels[CORE_SOCKET_LABEL] = options["hc-session"]
       ? ""
       : (process.env.HC_SOCKET ?? "");
-    labels[VIA_LABEL] = hcTransport(name, container);
+    if (podman) labels[PODMAN_LABEL] = container;
+    else labels[VIA_LABEL] = hcTransport(name, container);
     labels[SPACE_LABEL] = options.herdr ? `sp${randomUUID().slice(0, 8)}` : "";
     labels[TAB_LABEL] = "";
   }
   for (const [key, value] of Object.entries(labels))
     args.push("--label", `${key}=${value}`);
-  let started = false;
+  let target: string | undefined;
   try {
-    run(container, [...args, image]);
-    started = true;
+    if (podman) {
+      try {
+        target = guest(...args, "--", image).trim();
+      } catch (error) {
+        if (nested && !existsSync("/dev/net/tun"))
+          console.error(
+            "Nested Podman needs /dev/net/tun. Use --no-nested-containers to run without it.",
+          );
+        throw error;
+      }
+      guest("start", target);
+    } else {
+      guest(...args, image);
+      target = name;
+    }
     const directories = [home, workdir, CODEX_SQLITE_HOME];
     if (options.agent === "codex" || sharedCodex) directories.push(codex);
-    if (nested) {
+    if (podman || nested) {
       const targets = [...mounts.keys()];
-      prepareNestedSandbox(
-        container,
-        name,
+      prepareDirectories(
+        target,
+        nested,
         directories.filter(
-          (path) => !targets.some((target) => inside(path, target)),
+          (path) => !targets.some((mount) => inside(path, mount)),
         ),
       );
-    } else {
-      run(container, ["exec", name, "mkdir", "-p", ...directories]);
-    }
-    if (agyAuth) copyAgyAuth(container, name, home, agyAuth);
+    } else guest("exec", target, "mkdir", "-p", ...directories);
+    if (agyAuth) importLoginFile(engine, target, home, "agy", agyAuth);
     if (fileAgent && loginFile)
-      importLoginFile(container, name, home, fileAgent, loginFile.contents);
-    if (checkout)
-      run(container, [
+      importLoginFile(engine, target, home, fileAgent, loginFile.contents);
+    if (!podman && checkout)
+      guest(
         "exec",
         name,
         "git",
@@ -747,44 +859,61 @@ export function createSandbox(options: Options): string {
         "--add",
         "safe.directory",
         checkout,
-      ]);
-    registerSandbox(name, labels);
+      );
+    registerSandbox(name, target, labels);
   } catch (error) {
     try {
-      if (started) run(container, ["delete", "--force", name]);
-    } finally {
+      if (target) removeGuest(target, true);
+    } catch {
+      console.error(`Could not remove guest ${target} after startup failed`);
+    }
+    try {
       if (rex) deleteRexSession(rex);
+    } catch {
+      console.error(
+        `Could not remove Rex session ${rex?.rex_session} after startup failed`,
+      );
     }
     throw error;
   }
-  return name;
+  return { id: target, labels };
+}
+
+function removeGuest(id: string, cleanup = false) {
+  if (podman) guest("rm", "--force", ...(cleanup ? ["--ignore"] : []), id);
+  else guest("delete", "--force", id);
 }
 
 export function stop(name: string, remove = false): void {
-  const labels = sandboxLabels(name);
+  if (podman) ensureRootlessPodman();
+  const { id, labels, autoRemove } = inspectSandbox(name);
+  // Keep the Core session and socket labels available if cleanup needs a retry.
+  if (podman && labels[HERDR_LABEL] === "true")
+    unregisterSandbox(name, id, labels);
   try {
     const rex = rexSession(labels);
     if (rex) {
       if (remove || labels[REX_AUTO_REMOVE_LABEL] === "true")
         deleteRexSession(rex);
     } else if (
-      labels[HERDR_LABEL] === "true" ||
-      labels[LEGACY_LABEL] === "true"
+      !podman &&
+      (labels[HERDR_LABEL] === "true" || labels[LEGACY_LABEL] === "true")
     ) {
-      unregisterSandbox(name, labels);
+      unregisterSandbox(name, id, labels);
     }
   } finally {
-    run("container", remove ? ["delete", "--force", name] : ["stop", name]);
+    if (remove) removeGuest(id, autoRemove);
+    else {
+      guest("stop", id);
+      // Some Podman versions leave --rm guests stopped. Cleanup may also win the race.
+      if (autoRemove) guest("rm", "--ignore", id);
+    }
   }
 }
 
-async function foreground(
-  command: string,
-  argv: string[],
-  json = false,
-): Promise<number> {
+async function foreground(argv: string[], json = false): Promise<number> {
   return await new Promise((done, reject) => {
-    const child = spawn(command, argv, {
+    const child = spawn(engine, engineArgs(engine, argv), {
       stdio: json ? ["inherit", 2, 2] : "inherit",
     });
     const interrupt = () => child.kill("SIGTERM");
@@ -804,7 +933,7 @@ async function workload(
   argv: string[],
   options: Options,
   custom: boolean,
-  labels: Labels,
+  { id, labels }: Sandbox,
 ): Promise<{ exitCode: number; terminal?: string; rex?: RexSession }> {
   const checkout = labels[CHECKOUT_LABEL] ?? "/";
   if (options["herdr-space"]) {
@@ -815,38 +944,22 @@ async function workload(
     labels[TAB_LABEL] = target.tab;
   }
   const rex = rexSession(labels);
+  const execArgs = ["--workdir", checkout, id, ...argv];
   if (rex) {
     const terminal = runInRex(
       rex,
       options.terminal ?? options.agent ?? "shell",
-      [
-        executable("container"),
-        "exec",
-        "-it",
-        "--workdir",
-        checkout,
-        name,
-        ...argv,
-      ],
+      [executable(engine), ...engineArgs(engine, ["exec", "-it", ...execArgs])],
     );
     console.error(`Rex session: ${rex.rex_session}; terminal: ${terminal}`);
     if (!options.json) console.log(terminal);
     return { exitCode: 0, terminal, rex };
   }
   if (directWorkload(custom, options)) {
-    const exitCode = await foreground(
-      "container",
-      [
-        "exec",
-        process.stdin.isTTY && process.stdout.isTTY ? "-it" : "-i",
-        "--workdir",
-        checkout,
-        name,
-        ...argv,
-      ],
-      options.json,
-    );
-    return { exitCode };
+    const mode = process.stdin.isTTY && process.stdout.isTTY ? "-it" : "-i";
+    return {
+      exitCode: await foreground(["exec", mode, ...execArgs], options.json),
+    };
   }
   const terminal =
     options.terminal ??
@@ -880,39 +993,31 @@ async function workload(
     : argv;
   const created = JSON.parse(
     herdr
-      ? hostHC(labels, [...args, "--on", name, "--", ...managedArgv])
-      : run("container", ["exec", name, "hc", ...args, "--", ...managedArgv]),
+      ? runOnSandbox(name, id, labels, args, managedArgv)
+      : guest("exec", id, "hc", ...args, "--", ...managedArgv),
   );
   const terminalID = herdr
     ? created.address.slice(name.length + 1)
     : created.address;
   console.error(
-    "Terminal: " +
-      terminalID +
-      "; attach with: agent-sandbox attach --name " +
-      name +
-      " --terminal " +
-      terminalID,
+    `Terminal: ${terminalID}; attach with: agent-sandbox attach --name ${name} --terminal ${terminalID}`,
   );
   if (options.detach) {
     if (!options.json) console.log(terminalID);
     return { exitCode: 0, terminal: terminalID };
   }
-  const code = await foreground("container", [
-    "exec",
-    "-it",
-    name,
-    "hc",
-    "attach",
-    terminalID,
-  ]);
+  const code = await attach(id, terminalID);
   const result = JSON.parse(
-    run("container", ["exec", name, "hc", "get", "--json", terminalID]),
+    guest("exec", id, "hc", "get", "--json", terminalID),
   );
   return {
     exitCode: result.finished_ms !== null ? (result.exit_code ?? 1) : code,
     terminal: terminalID,
   };
+}
+
+function attach(id: string, terminal: string) {
+  return foreground(["exec", "-it", id, "hc", "attach", terminal]);
 }
 
 function directWorkload(custom: boolean, options: Options): boolean {
@@ -960,13 +1065,51 @@ const SKIP_PROJECT_DIRECTORIES = new Set([
   "coverage",
 ]);
 
-function paletteCheckouts(path?: string) {
+const CHECKOUT_CACHE_TTL = 24 * 60 * 60 * 1000;
+
+function paletteCheckouts(path?: string, refresh = false) {
   const requestedRoot = path ?? homedir();
   let root: string;
   try {
     root = realpathSync(requestedRoot);
+    if (!statSync(root).isDirectory()) throw new Error("Not a directory");
+    accessSync(root, constants.R_OK | constants.X_OK);
   } catch {
     throw new Error(`Could not open checkout search folder: ${requestedRoot}`);
+  }
+  // Keep the default home scan apart from a scan of an explicit home path.
+  // The default skips Library. Scan if the cache fails.
+  const cache = join(
+    CACHE_ROOT,
+    "checkouts",
+    createHash("sha256")
+      .update(JSON.stringify([root, path === undefined]))
+      .digest("hex") + ".json",
+  );
+  if (!refresh) {
+    try {
+      const age = Date.now() - statSync(cache).mtimeMs;
+      if (age >= 0 && age < CHECKOUT_CACHE_TTL) {
+        const listing = JSON.parse(readFileSync(cache, "utf8"));
+        if (
+          listing?.root === root &&
+          Array.isArray(listing.checkouts) &&
+          listing.checkouts.every(
+            (entry: { path?: unknown; title?: unknown } | null) =>
+              typeof entry?.path === "string" &&
+              inside(entry.path, root) &&
+              resolve(entry.path) === entry.path &&
+              entry.title === (relative(root, entry.path) || basename(root)),
+          )
+        )
+          return listing as {
+            root: string;
+            checkouts: { path: string; title: string }[];
+          };
+      }
+    } catch {
+      // Scan again if the cache is missing, bad or hard to read.
+    }
   }
   const checkouts: { path: string; title: string }[] = [];
   const pending = [root];
@@ -993,7 +1136,7 @@ function paletteCheckouts(path?: string) {
             title: relative(root, folder) || basename(root),
           });
       } catch {
-        // Skip stale worktrees and repositories the launcher cannot mount.
+        // Skip stale worktrees and repos we cannot mount.
       }
     }
     for (const entry of entries) {
@@ -1007,33 +1150,81 @@ function paletteCheckouts(path?: string) {
     }
   }
   checkouts.sort((a, b) => a.title.localeCompare(b.title));
-  return { root, checkouts };
+  const listing = { root, checkouts };
+  const temporary = cache + "." + randomUUID();
+  try {
+    mkdirSync(dirname(cache), { recursive: true, mode: 0o700 });
+    writeFileSync(temporary, JSON.stringify(listing), {
+      mode: 0o600,
+      flag: "wx",
+    });
+    renameSync(temporary, cache);
+  } catch {
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // An unavailable cache does not affect the fresh results.
+    }
+  }
+  return listing;
 }
 
-const STRING_OPTIONS = [
-  "engine",
-  "image",
-  "mount-git",
-  "project-root",
-  "git-name",
-  "git-email",
-  "home",
-  "name",
-  "cpus",
-  "memory",
-  "dns",
-  "profile",
-  "agent",
-  "login-file",
-  "prompt",
-  "terminal",
-  "hc-session",
-  "herdr-space",
-  "herdr-tab",
-];
+const textOption = { type: "string" } as const;
+const flag = { type: "boolean", default: false } as const;
+const optionsSpec = {
+  engine: textOption,
+  image: textOption,
+  "mount-git": textOption,
+  "project-root": textOption,
+  "development-root": textOption,
+  "git-name": textOption,
+  "git-email": textOption,
+  home: textOption,
+  name: textOption,
+  cpus: textOption,
+  memory: textOption,
+  dns: textOption,
+  profile: textOption,
+  agent: textOption,
+  "login-file": textOption,
+  prompt: textOption,
+  terminal: textOption,
+  "hc-session": textOption,
+  "herdr-space": textOption,
+  "herdr-tab": textOption,
+  herdr: flag,
+  refresh: flag,
+  rex: flag,
+  "no-nested-containers": flag,
+  "mount-codex-auth": flag,
+  "copy-agy-auth": flag,
+  "use-host-login": flag,
+  "mount-skills": flag,
+  json: flag,
+  rm: flag,
+  volume: {
+    ...textOption,
+    short: "v",
+    multiple: true,
+    default: [] as string[],
+  },
+  publish: { ...textOption, multiple: true, default: [] as string[] },
+  detach: { ...flag, short: "d" },
+  help: { type: "boolean", short: "h" },
+  skill: { type: "boolean" },
+  version: { type: "boolean", short: "V" },
+} as const;
 
-// Preserve literal --json inside prompts, string values and --exec arguments,
-// including when parsing fails before an invocation can be returned.
+function parseFlags(args: string[]) {
+  return parseArgs({ args, options: optionsSpec }).values;
+}
+export type Options = Partial<ReturnType<typeof parseFlags>> & {
+  agent?: Agent;
+  herdr: boolean;
+};
+
+// Keep literal --json in prompts, string values and --exec args.
+// Do this even if parsing fails before we can return a call.
 function jsonRequested(input: string[]): boolean {
   for (let index = 0; index < input.length; index++) {
     const arg = input[index];
@@ -1043,9 +1234,9 @@ function jsonRequested(input: string[]): boolean {
       if (input[index + 1] && !input[index + 1].startsWith("-")) index++;
     } else if (
       arg === "-v" ||
-      arg === "--volume" ||
-      arg === "--publish" ||
-      STRING_OPTIONS.some((name) => arg === `--${name}`)
+      (arg.startsWith("--") &&
+        optionsSpec[arg.slice(2) as keyof typeof optionsSpec]?.type ===
+          "string")
     )
       index++;
   }
@@ -1070,7 +1261,7 @@ function jsonResult(
 }
 
 export function parseInvocation(input: string[]) {
-  let args = [...input];
+  const args = [...input];
   let command = args.length ? "" : "help";
   if (
     [
@@ -1112,34 +1303,24 @@ export function parseInvocation(input: string[]) {
       );
     } else flags.push(args[index]);
   }
-  args = flags;
-  const { values } = parseArgs({
-    args,
-    options: {
-      ...Object.fromEntries(
-        STRING_OPTIONS.map((name) => [name, { type: "string" as const }]),
-      ),
-      herdr: { type: "boolean", default: false },
-      rex: { type: "boolean", default: false },
-      volume: { type: "string", short: "v", multiple: true, default: [] },
-      publish: { type: "string", multiple: true, default: [] },
-      "no-nested-containers": { type: "boolean", default: false },
-      "mount-codex-auth": { type: "boolean", default: false },
-      "copy-agy-auth": { type: "boolean", default: false },
-      "use-host-login": { type: "boolean", default: false },
-      "mount-skills": { type: "boolean", default: false },
-      detach: { type: "boolean", short: "d", default: false },
-      json: { type: "boolean", default: false },
-      rm: { type: "boolean", default: false },
-      help: { type: "boolean", short: "h" },
-      skill: { type: "boolean" },
-      version: { type: "boolean", short: "V" },
-    },
-  });
+  const values = parseFlags(flags);
   if (values.help) command = "help";
   if (values.skill) command = "skill";
   if (values.version) command = "version";
   const options = values as Options;
+  const launch = ["run", "start", "shell"].includes(command);
+  const info = ["help", "skill", "version"].includes(command);
+  const creation = command === "run" || info;
+  if (options["development-root"] !== undefined) {
+    if (
+      command !== "run" ||
+      !options["development-root"] ||
+      !directory(options["development-root"])
+    )
+      throw new Error(
+        "--development-root requires run and an existing directory",
+      );
+  }
   if (options["use-host-login"]) {
     if (
       command !== "run" ||
@@ -1177,10 +1358,7 @@ export function parseInvocation(input: string[]) {
     !(command === "run" && options.agent === "agy")
   )
     throw new Error("--copy-agy-auth requires run --agent agy");
-  if (
-    (options["no-nested-containers"] || options.publish?.length) &&
-    !["run", "help", "skill", "version"].includes(command)
-  )
+  if ((options["no-nested-containers"] || options.publish?.length) && !creation)
     throw new Error(
       "Nested containers and port publishing are chosen with run",
     );
@@ -1204,6 +1382,8 @@ export function parseInvocation(input: string[]) {
     throw new Error(
       "--project-root requires a directory with palette-checkouts",
     );
+  if (options.refresh && command !== "palette-checkouts")
+    throw new Error("--refresh is supported by palette-checkouts");
   if (!command) throw new Error("Choose a command; run agent-sandbox --help");
   if (
     ["run", "start", "stop", "delete", "shell", "attach", "terminals"].includes(
@@ -1242,10 +1422,7 @@ export function parseInvocation(input: string[]) {
     );
   if (command === "palette-sandboxes" && !options.rex && !options.herdr)
     throw new Error("Select --rex or --herdr for palette sandboxes");
-  if (
-    options.rex &&
-    !["run", "help", "skill", "version", "palette-sandboxes"].includes(command)
-  )
+  if (options.rex && !creation && command !== "palette-sandboxes")
     throw new Error("--rex is chosen at creation with run");
   if (options["herdr-space"] && command !== "shell")
     throw new Error(
@@ -1260,7 +1437,7 @@ export function parseInvocation(input: string[]) {
   }
   if (
     (options["git-name"] !== undefined || options["git-email"] !== undefined) &&
-    !["run", "help", "skill", "version"].includes(command)
+    !creation
   )
     throw new Error("Git identity settings are chosen at creation with run");
   if (
@@ -1278,15 +1455,14 @@ export function parseInvocation(input: string[]) {
       (options.herdr &&
         !options["herdr-space"] &&
         command !== "palette-sandboxes")) &&
-    !["build", "scan", "help", "skill", "version"].includes(command)
+    !info &&
+    command !== "build" &&
+    command !== "scan"
   )
     throw new Error(
       "Image, resource, mount, --rm and Herdr settings are chosen at creation with run",
     );
-  if (
-    options.detach &&
-    !["run", "start", "shell", "help", "skill", "version"].includes(command)
-  )
+  if (options.detach && !launch && !info)
     throw new Error("--detach is supported by run, start and shell");
   for (const mount of options.volume ?? []) directoryMount(mount);
   if (options.agent && !(AGENTS as readonly string[]).includes(options.agent))
@@ -1301,7 +1477,7 @@ export function parseInvocation(input: string[]) {
     );
   if (
     options.json &&
-    ["run", "start", "shell"].includes(command) &&
+    launch &&
     !options.rex &&
     !options.detach &&
     !directWorkload(!!custom, options)
@@ -1309,11 +1485,7 @@ export function parseInvocation(input: string[]) {
     throw new Error(
       "--json managed launches require --detach; use --exec for a foreground command",
     );
-  if (options.engine && !["container", "docker"].includes(options.engine))
-    throw new Error("Engine must be container or docker");
-  if (options.engine === "docker" && !["build", "scan"].includes(command))
-    throw new Error("Guest launches use Apple's container runtime");
-  if (!["run", "start", "shell"].includes(command) && custom)
+  if (!launch && custom)
     throw new Error("--exec is only supported when launching a workload");
   let argv = custom ?? ["bash"];
   if (!custom && options.agent) {
@@ -1347,10 +1519,32 @@ export function parseInvocation(input: string[]) {
   return { command, options, argv, name, custom: custom !== undefined };
 }
 
-async function main(): Promise<void> {
+export async function main(prepareRuntime?: () => void): Promise<void> {
   const input = process.argv.slice(2);
   let command = input[0]?.startsWith("-") ? "unknown" : (input[0] ?? "help");
   try {
+    if (command === "register") {
+      const { values, positionals } = parseArgs({
+        args: input.slice(1),
+        allowPositionals: true,
+        options: {
+          json: { type: "boolean" },
+          help: { type: "boolean", short: "h" },
+        },
+      });
+      if (values.help) {
+        const text = "Usage: agent-sandbox register rex|herdr";
+        if (values.json) jsonResult(command, { text });
+        else console.log(text);
+        return;
+      }
+      if (positionals.length !== 1)
+        throw new Error("Use agent-sandbox register rex|herdr");
+      const result = registerIntegration(positionals[0]);
+      if (values.json) jsonResult(command, result);
+      else console.log(result.message);
+      return;
+    }
     const {
       command: selectedCommand,
       options,
@@ -1370,7 +1564,10 @@ async function main(): Promise<void> {
       return;
     }
     if (command === "palette-checkouts") {
-      const listing = paletteCheckouts(options["project-root"]);
+      const listing = paletteCheckouts(
+        options["project-root"],
+        options.refresh,
+      );
       if (!options.json) console.log(JSON.stringify(listing));
       respond(listing);
       return;
@@ -1394,108 +1591,136 @@ async function main(): Promise<void> {
     }
     if (command === "help") {
       const text = `Usage: agent-sandbox COMMAND [options] [--exec COMMAND ARG...]
-run --name NAME                Create a persistent sandbox and open its shell/agent
-start --name NAME              Restart a stopped sandbox and open a new shell/agent
-shell --name NAME              Open another shell/agent in a running sandbox
-attach --name NAME --terminal ID   Reconnect to an existing terminal
-terminals --name NAME          Discover terminal IDs and names
-stop --name NAME               Stop the VM; retain its filesystem (unless --rm)
-delete --name NAME             Destroy the sandbox and unregister it
-status                        List managed sandboxes, including stopped ones
-build / scan                  Build or scan images
-  --agent codex|opencode|claude|agy  Select initial image (run) and program
-  --prompt TEXT                  Interactive initial prompt; requires --agent
-  -d, --detach                   Return immediately without attaching (opt-in)
-  --json                         One JSON result on stdout; progress/workload output on stderr
-  --skill                        Agent guidance and recommended workflows
-  -V, --version                  Print the installed CLI version
-  --rm                           Remove when the sandbox stops; chosen with run
-  --herdr                        Register with host hc and show terminals in Herdr
-  --rex                          Open workloads in a local Rex session (incompatible with Herdr options)
-  --hc-session NAME              Select host core session (implies --herdr)
-  --herdr-space ID [--herdr-tab ID]   With shell: select a space/tab belonging to this sandbox
-  --terminal ID_OR_NAME           Name a new terminal or select one to attach
-  --exec COMMAND ARG...          Literal custom command; consumes remaining arguments
-  --mount-git [PATH]              Share a checkout and Git metadata; start at its root (default: current checkout)
-  --git-name NAME --git-email EMAIL   Override author/committer identity resolved from the host checkout
-  --mount-codex-auth              Mount only host Codex auth.json read-only
-  --copy-agy-auth                 Copy the host Antigravity login into a new agy sandbox
-  --use-host-login                Opt into the selected agent's host login on creation
-  --login-file PATH               Private Claude setup-token or OpenCode credential export; requires --use-host-login
-  --mount-skills                  Share host agent skills read-only
-  -v, --volume SOURCE:TARGET:ro|rw  Share a directory at an absolute guest path (repeatable)
-  --no-nested-containers          Start an older or custom image without rootless Podman setup
-  --publish HOST_PORT:GUEST_PORT  Forward macOS loopback TCP to the guest (repeatable)
-Creation: --home PATH --image TAG --dns IP --cpus N --memory 4G
-Without --mount-git, workloads start in /workspace; --volume does not select the working directory.
-By default /workspace is guest-local; a directory mounted there becomes the starting location.
-Build/scan: --engine container|docker --profile base|codex|opencode|claude|agy
-Foreground is the default. For hc supervision, launch directly from its host terminal with --detach --prompt.
-Exiting or detaching any terminal leaves its sandbox running. Bare invocation prints help.
-Agent? Run: agent-sandbox --skill
-JSON managed launches require --detach except with run --rex; interactive attach is unavailable in JSON mode.
-Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
+
+Commands:
+  run --name NAME                  Create a sandbox and open a shell or agent
+  start --name NAME                Restart a stopped sandbox
+  shell --name NAME                Open another terminal
+  attach --name NAME --terminal ID Reconnect to an existing terminal
+  terminals --name NAME            List terminal IDs and names
+  stop --name NAME                 Stop processes; keep files unless created with --rm
+  delete --name NAME               Delete the sandbox and its guest files
+  status                           List managed sandboxes
+  register rex|herdr               Register a command palette
+  build                            Build an image
+  scan                             Scan an image for vulnerabilities and secrets
+
+Workload and output:
+  --agent codex|claude|opencode|agy Select an agent; omit for Bash
+  --prompt TEXT                    Initial prompt (requires --agent; not with --exec)
+  --exec COMMAND ARG...            Run a literal command; consumes remaining arguments
+  --terminal ID_OR_NAME            Name or select a terminal
+  -d, --detach                     Return without attaching
+  --json                           Result on stdout; logs and workload output on stderr
+  --skill                          Print agent guidance
+  -V, --version                    Print the CLI version
+
+Host sharing (run only; opt-in):
+  --mount-git [PATH]                Share checkout and Git metadata read/write
+  --git-name NAME                   Override Git author and committer name
+  --git-email EMAIL                 Override Git author and committer email
+  --use-host-login                 Reuse the selected agent's host login
+  --login-file PATH                Private Claude or OpenCode login file (requires --use-host-login)
+  --mount-codex-auth               Mount host Codex auth.json read-only
+  --copy-agy-auth                  Copy host Antigravity login
+  --mount-skills                   Share host agent skills read-only
+  -v, --volume SOURCE:TARGET:ro|rw Share a directory at an absolute guest path (repeatable)
+
+Resources (run only):
+  --rm                             Delete the sandbox on stop
+  --cpus N                         CPU count (default: 4)
+  --memory SIZE                    RAM (default: 4G)
+  --home PATH                      Host state and skills source
+  --publish HOST_PORT:GUEST_PORT   Forward host loopback TCP (repeatable)
+  --no-nested-containers           Disable guest Podman setup
+
+Integrations:
+  --rex                            Open a local Rex session
+  --herdr                          Register with host hc and open in Herdr
+  --hc-session NAME                Select host hc core (implies --herdr)
+  --herdr-space ID [--herdr-tab ID] Select a space/tab with shell
+
+Images:
+  --image TAG                      Use a custom image tag
+  --dns IP                         DNS resolver (Apple Container or Podman)
+  --engine container|podman|docker Build or scan runtime
+  --profile base|codex|claude|opencode|agy  Build or scan profile
+
+Notes:
+  Workloads attach by default. Exiting or detaching leaves the sandbox running.
+  --mount-git defaults to the current checkout and starts at its root.
+  Without --mount-git, workloads start in /workspace.
+  Choose either --rex or --herdr at creation.
+  Put launcher options before --exec. Use a shell for shell syntax.
+  Managed JSON launches require --detach, except run --rex. Attach is interactive.
+  For hc supervision, launch from its host terminal with --detach --prompt.`;
       if (!options.json) console.log(text);
       respond({ text });
       return;
     }
-    if (command === "status" || command === "palette-sandboxes") {
-      const palette = command === "palette-sandboxes";
-      if (palette) ensureContainerService(executable("container"));
-      const sandboxes: { name: string; state: string }[] = [];
-      for (const item of JSON.parse(
-        run("container", ["ls", "--all", "--format", "json"]),
-      )) {
-        const { id, labels } = item.configuration;
-        if (!isManaged(labels)) continue;
-        if (
-          palette &&
-          !(options.rex ? rexSession(labels) : labels[HERDR_LABEL] === "true")
-        )
-          continue;
-        sandboxes.push({ name: id, state: item.status.state });
-        if (!options.json) console.log(`${id}\t${item.status.state}`);
-      }
-      respond({ sandboxes });
-      return;
-    }
+    const imageCommand = command === "build" || command === "scan";
+    const selected = selectEngine(options.engine, imageCommand);
+    if (
+      !podman ||
+      imageCommand ||
+      (command === "run" && options.image === undefined)
+    )
+      prepareRuntime?.();
     if (command === "stop" || command === "delete") {
       stop(existing!, command === "delete");
       respond({ name: existing });
       return;
     }
-    if (command === "terminals") {
-      const rex = rexSession(sandboxLabels(existing!));
-      const text = rex
-        ? listRexBlocks(rex)
-        : run("container", ["exec", existing!, "hc", "ls", "--all", "--json"]);
-      if (!options.json) process.stdout.write(text);
-      respond({ ...JSON.parse(text), ...rex, name: existing });
-      return;
-    }
-    if (command === "build") {
-      const stdout = options.json ? 2 : 1;
-      const archive = prepareBuild(stdout);
-      buildImage(options, archive, stdout);
-      respond({
-        engine: options.engine ?? "container",
-        profile: options.profile ?? "base",
-        image: options.image ?? `agent-sandbox:${options.profile ?? "base"}`,
-      });
-      return;
-    }
-    if (command === "scan") {
-      const engine = options.engine ?? "container";
+    if (selected === "podman" && command !== "run") ensureRootlessPodman();
+    if (imageCommand) {
+      const profile = options.profile ?? "base";
       const image =
         options.image ??
-        `agent-sandbox:${options.agent ?? options.profile ?? "base"}`;
-      const report = scanImage(engine, image, options.json);
-      respond({ engine, image, report });
+        defaultImage(command === "scan" ? (options.agent ?? profile) : profile);
+      if (command === "scan") {
+        const report = scanImage(selected, image, options.json);
+        respond({ engine: selected, image, report });
+      } else {
+        const stdout = options.json ? 2 : 1;
+        buildImage(
+          { ...options, engine: selected },
+          prepareBuild(stdout),
+          stdout,
+        );
+        respond({ engine: selected, profile, image });
+      }
       return;
     }
-    if (command === "start") ensureContainerService(executable("container"));
-    const labels = command === "run" ? undefined : sandboxLabels(existing!);
-    const rex = labels && rexSession(labels);
+    if (command === "status" || command === "palette-sandboxes") {
+      const palette = command === "palette-sandboxes";
+      if (palette && !podman) ensureContainerService(executable("container"));
+      const sandboxes: { name: string; state: string }[] = [];
+      for (const { name: id, labels, state } of listGuests()) {
+        if (!id || !isManaged(labels)) continue;
+        if (
+          palette &&
+          !(options.rex ? rexSession(labels) : labels[HERDR_LABEL] === "true")
+        )
+          continue;
+        sandboxes.push({ name: id, state });
+        if (!options.json) console.log(`${id}\t${state}`);
+      }
+      respond({ sandboxes });
+      return;
+    }
+    const name = existing!;
+    if (command === "start" && !podman)
+      ensureContainerService(executable(engine));
+    const current = command === "run" ? undefined : inspectSandbox(name);
+    const rex = current && rexSession(current.labels);
+    if (command === "terminals") {
+      const text = rex
+        ? listRexBlocks(rex)
+        : guest("exec", current!.id, "hc", "ls", "--all", "--json");
+      if (!options.json) process.stdout.write(text);
+      respond({ ...JSON.parse(text), ...rex, name });
+      return;
+    }
     if (command === "attach" && rex)
       throw new Error(
         `Open Rex session ${rex.rex_session} in the Rex app to interact with this terminal`,
@@ -1510,33 +1735,18 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
       throw new Error(
         "Interactive terminals require a TTY; use --detach or --exec for scripts and pipes",
       );
+    const sandbox = current ?? createSandbox(options);
     if (command === "attach") {
-      process.exitCode = await foreground("container", [
-        "exec",
-        "-it",
-        existing!,
-        "hc",
-        "attach",
-        options.terminal!,
-      ]);
+      process.exitCode = await attach(sandbox.id, options.terminal!);
       return;
     }
-    let name = existing!;
-    if (command === "run") {
-      name = createSandbox(options);
-    } else if (command === "start") {
-      run("container", ["start", name]);
-      if (labels![NESTED_LABEL] === "true")
-        prepareNestedSandbox("container", name);
-      registerSandbox(name, labels!);
+    if (command === "start") {
+      guest("start", sandbox.id);
+      if (sandbox.labels[NESTED_LABEL] === "true")
+        prepareDirectories(sandbox.id, true);
+      registerSandbox(name, sandbox.id, sandbox.labels);
     }
-    const result = await workload(
-      name,
-      argv,
-      options,
-      custom,
-      labels ?? sandboxLabels(name),
-    );
+    const result = await workload(name, argv, options, custom, sandbox);
     respond(
       {
         name,
@@ -1568,6 +1778,7 @@ Launch options precede --exec. Use --exec sh -lc '...' for shell syntax.`;
 }
 
 if (
+  !isSea() &&
   process.argv[1] &&
   existsSync(process.argv[1]) &&
   pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url

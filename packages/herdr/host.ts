@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { executable, quote, run } from "../../scripts/process.ts";
 
+import { engineArgs, localEngine } from "../cli/src/runtime.ts";
+
 export const HERDR_LABEL = "dev.agent-container.herdr";
 export const CORE_LABEL = "dev.agent-container.hc-session";
 export const CORE_SOCKET_LABEL = "dev.agent-container.hc-socket";
 export const VIA_LABEL = "dev.agent-container.hc-via";
+export const PODMAN_LABEL = "dev.agent-container.hc-podman";
 export const SPACE_LABEL = "dev.agent-container.herdr-space";
 export const TAB_LABEL = "dev.agent-container.herdr-tab";
 
@@ -16,7 +19,7 @@ export function hostHC(labels: Labels, args: string[]): string {
     ...process.env,
     HC_SESSION: labels[CORE_LABEL] || "default",
   };
-  // An explicit core session must not be overridden by an inherited socket.
+  // Do not let an inherited socket override the chosen core.
   delete env.HC_SOCKET;
   if (labels[CORE_SOCKET_LABEL]) env.HC_SOCKET = labels[CORE_SOCKET_LABEL];
   return execFileSync("hc", args, {
@@ -26,25 +29,71 @@ export function hostHC(labels: Labels, args: string[]): string {
   });
 }
 
-export function registerSandbox(name: string, labels: Labels): void {
+function transport(id: string, labels: Labels): string {
+  if (localEngine() === "podman") return hcTransport(id);
+  return labels[VIA_LABEL] || hcTransport(id);
+}
+
+function legacyTransport(
+  machine: Machine,
+  name: string,
+  labels: Labels,
+): boolean {
+  return (
+    localEngine() === "podman" &&
+    !labels[PODMAN_LABEL] &&
+    !!labels[VIA_LABEL] &&
+    labels[VIA_LABEL] === hcTransport(name) &&
+    sameTransport(machine, labels[VIA_LABEL])
+  );
+}
+
+export function runOnSandbox(
+  name: string,
+  id: string,
+  labels: Labels,
+  args: string[],
+  argv: string[],
+): string {
+  const machine = findMachine(name, labels);
+  if (!machine || !sameTransport(machine, transport(id, labels)))
+    throw new Error(
+      `hc machine transport does not match sandbox: ${name}. Check the Core registration before retrying.`,
+    );
+  return hostHC(labels, [...args, "--on", name, "--", ...argv]);
+}
+
+export function registerSandbox(
+  name: string,
+  id: string,
+  labels: Labels,
+): void {
   if (labels[HERDR_LABEL] !== "true") return;
   executable("hc");
   const existing = findMachine(name, labels);
-  const via = labels[VIA_LABEL] || hcTransport(name);
+  const via = transport(id, labels);
   if (existing) {
     if (sameTransport(existing, via)) return;
-    throw new Error(
-      `hc machine name already exists with another transport: ${name}`,
-    );
+    if (!legacyTransport(existing, name, labels))
+      throw new Error(
+        `hc machine name already exists with another transport: ${name}`,
+      );
+    hostHC(labels, ["machine", "rm", name]);
   }
   hostHC(labels, ["machine", "add", "--name", name, "--via", via]);
 }
 
-export function unregisterSandbox(name: string, labels: Labels): void {
+export function unregisterSandbox(
+  name: string,
+  id: string,
+  labels: Labels,
+): void {
   const existing = findMachine(name, labels);
   if (!existing) return;
-  const via = labels[VIA_LABEL] || hcTransport(name);
-  if (!sameTransport(existing, via))
+  if (
+    !sameTransport(existing, transport(id, labels)) &&
+    !legacyTransport(existing, name, labels)
+  )
     throw new Error(`Refusing to remove a different hc transport: ${name}`);
   hostHC(labels, ["machine", "rm", name]);
 }
@@ -57,10 +106,15 @@ function findMachine(name: string, labels: Labels): Machine | undefined {
 }
 
 export function hcTransport(
-  name: string,
-  container = executable("container"),
+  id: string,
+  container = executable(localEngine()),
 ): string {
-  return [container, "exec", "-i", name, "sh", "-c"].map(quote).join(" ");
+  return [
+    container,
+    ...engineArgs(localEngine(), ["exec", "-i", id, "sh", "-c"]),
+  ]
+    .map(quote)
+    .join(" ");
 }
 
 function sameTransport(machine: Machine, via: string): boolean {
