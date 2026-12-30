@@ -4,6 +4,11 @@ We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](htt
 
 ## [Unreleased]
 
+### Added
+
+- Amber can load the Rex block from a pinned Agent Sandbox tag and use a
+  separately installed, matching release package.
+
 ### Changed
 
 - Rex registration installs versioned Lua modules from the launcher. It

@@ -55,7 +55,7 @@ Each sandbox defaults to 4 CPUs and 4 GB RAM. Choose resources and mounts at cre
 In Rex Server 1.1, choose **Agent Sandbox…** or run `agent-sandbox ui` from a
 host terminal. The block handles launch, start, stop and sandbox inspection.
 New sandboxes use guest-only login and leave nested containers off.
-[Rex block setup](docs/usage.md#rex-supervision) · [Record the block](docs/verification.md#capture-the-rex-block)
+[Rex block setup](docs/usage.md#rex-supervision) · [Amber setup](docs/usage.md#amber-registration) · [Record the block](docs/verification.md#capture-the-rex-block)
 
 In Herdr, open **Launch Agent Sandbox…**. From the CLI, select the integration
 with `--rex` or `--herdr`. [Herdr palette guide](docs/usage.md#command-palettes)

@@ -208,6 +208,21 @@ input to a real sandbox through Rex and checks the reply. It verifies that a
 second pane and a restart reuse the session, then checks that deleting the
 sandbox closes the session. It uses no agent login.
 
+#### Amber
+
+Set `AMBER_LUA` and `AMBER_BIN` to the absolute paths of Amber 0.2.5's
+`amber.lua` and executable. Build the base image, then run
+`mise run test:smoke:amber`. The test builds a release package and runs Amber
+against a pinned local Git fixture in a disposable Rex profile. It checks
+launcher errors, migration from standalone registration, and Lua reload
+after a pin change. It also checks block actions and the sandbox lifecycle.
+It uses no model login.
+
+Run `mise run test:smoke:amber -- --config-only` to check install, reload and
+block opening without a container runtime.
+On Linux, `scripts/podman-security.sh rex-amber` uses the worktree's
+verification store if you built the base image there.
+
 ## Palette screenshots
 
 Run these on an Apple silicon Mac after you build the base image. They capture checkout choices and the create, stop and restart prompts. Each run uses a temp Git checkout. It checks the container state before each shot. The commands never need a model login.

@@ -23,7 +23,8 @@ mise x -- agent-sandbox --version
 ```
 
 Activate Mise or add its shims to `PATH`. To switch versions, run
-`mise use -g` with the version you want. Register your palettes again.
+`mise use -g` with the version you want. Update your terminal integration
+after switching versions.
 
 Mise keeps the CLI and its image assets together. The CLI includes Node.js.
 It runs container tools with the release’s locked Mise config and keeps
@@ -271,8 +272,12 @@ to target the recorded server. For JSON output on `shell` and `start`, pass
 #### Agent Sandbox block
 
 The block needs Rex Server 1.1 (preview 4 or later). The server must listen
-only on Unix sockets. Register the block after you install or upgrade the
-launcher. This replaces the old palette forms.
+only on Unix sockets. Choose standalone registration or Amber.
+
+##### Standalone registration
+
+Register the block after you install or upgrade the launcher. This replaces
+the old palette forms.
 
 ```sh
 mise x -- agent-sandbox register rex
@@ -308,6 +313,56 @@ The default registration reloads the local server and checks the action
 and block. If Rex is offline, it loads the files on its next start. To test
 an alternate `REX_CONFIG`, use a separate directory. Registration skips
 reload in this mode. Reload the server that reads the alternate config.
+
+##### Amber registration
+
+Set up [Amber 0.2.5](https://github.com/rawnly/amber/releases/tag/v0.2.5)
+on the Rex server. [Install an Agent Sandbox release](#installation) with
+Amber support for Apple silicon or Linux x86_64. Keep the full package together.
+A symlink to the launcher can point into that package.
+
+Add this entry to the existing Amber `plugins` list, with the exact tag that
+matches the installed release.
+
+```lua
+{
+  "jeremyhiggs/agent-sandbox",
+  version = "vX.Y.Z",
+  subdir = "packages/rex",
+  main = "agent_sandbox",
+  -- opts = { launcher = "/absolute/path/to/agent-sandbox" },
+},
+```
+
+Put `rex` and `agent-sandbox` on the Rex server's `PATH`. Set
+`opts.launcher` to an absolute path or symlink to the release binary.
+The block runs the resolved binary. Set any runtime environment variables
+on the Rex server. A wrapper used to find the binary runs only during setup.
+If the server cannot find `rex`, Amber skips registration and reports the
+error in `amber list`.
+For an existing standalone setup, remove the section from
+`-- agent-sandbox:start` through `-- agent-sandbox:end` before you reload.
+Keep custom bindings. You can leave the generated Lua modules in place.
+
+Run `rex config reload` so Amber sees the entry, then run `amber install`.
+Amber checks out the Lua from the pinned tag and reloads Rex. Install release
+archives separately. Amber setup checks the launcher and its version before
+registering the action and block. Run `agent-sandbox plugin-info --json` to
+check the launcher and its package directory.
+
+To upgrade, install the new release in its own directory. Update
+`opts.launcher` or the server's launcher link and change the pinned tag to
+the same version. Run `rex config reload`, then run
+`amber update jeremyhiggs/agent-sandbox@packages/rex`. Amber reloads Rex
+after the checkout changes. The block can be unavailable during the upgrade
+while the installed launcher and checkout have different versions. If it
+stays unavailable, use `amber list` and `agent-sandbox plugin-info --json` to
+compare versions. Complete the update or restore the previous launcher and
+tag, then reload and update Amber again.
+To switch back to standalone registration, remove the Amber entry before
+running `agent-sandbox register rex`.
+
+##### Open the block
 
 Choose **Agent Sandbox…** from the Rex command palette to open the block
 over the current tab. From a Rex terminal on the host, run `agent-sandbox ui`
