@@ -37,4 +37,9 @@ if bash "$root/scripts/lint-workflows.sh" "$tmp/valid.yml" "$tmp/invalid.yaml" >
   exit 1
 fi
 grep -q 'invalid.yaml:.*run step exceeds five lines' "$tmp/output"
+printf 'jobs: [\n' >"$tmp/malformed.yml"
+if bash "$root/scripts/lint-workflows.sh" "$tmp/malformed.yml" >"$tmp/output" 2>&1; then
+  echo 'Expected malformed workflow YAML to fail' >&2
+  exit 1
+fi
 echo 'Workflow lint tests passed'

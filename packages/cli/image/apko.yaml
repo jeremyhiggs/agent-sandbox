@@ -10,11 +10,11 @@ contents:
     - ca-certificates-bundle
     - curl
     - git
-    - gh=2.107.0-r1
+    - gh=2.108.0-r0
     - git-lfs
     - jq
     - less
-    - nodejs-26=26.15.0-r0
+    - nodejs-26=26.15.1-r0
     - openssh-client
     - procps
     - ripgrep
