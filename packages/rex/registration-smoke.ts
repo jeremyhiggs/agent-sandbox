@@ -162,6 +162,15 @@ try {
     ["--autostart=false", "-S", socket, "kill", session],
     options,
   );
+  assert.deepEqual(
+    query(
+      "do",
+      join(import.meta.dirname, "control.test.lua"),
+      `control=${join(import.meta.dirname, "control.lua")}`,
+      "--json",
+    ),
+    { ok: true },
+  );
   console.log(
     "Rex registration and reload verified on the same disposable server.",
   );

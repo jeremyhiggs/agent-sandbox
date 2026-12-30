@@ -20,7 +20,7 @@ import {
 } from "../../scripts/smoke-preflight.ts";
 import { BUILD_ARTIFACTS, CLI_ENTRY } from "../cli/src/paths.ts";
 import { recordViewport, type Viewport } from "./record-viewport.ts";
-import { findRexBinary } from "./session.ts";
+import { findRexBinary, rexControlFlavor } from "./session.ts";
 
 const capture = process.argv[2] === "--capture";
 const linux = process.platform === "linux";
@@ -113,7 +113,7 @@ try {
     "the Agent Sandbox block type",
     () =>
       existsSync(join(root, "rex.sock")) &&
-      rex("block", "types", "--json").includes("dev.agent-sandbox.control"),
+      Boolean(rexControlFlavor(JSON.parse(rex("block", "types", "--json")))),
   );
   rex(
     "do",
