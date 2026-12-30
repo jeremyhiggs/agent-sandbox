@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "../packages/cli/src/paths.ts";
+import { REX_RESOURCES } from "../packages/rex/resources.ts";
 import { dist, macos, name, version } from "./package-target.ts";
 
 const archive = join(dist, `${name}.tar.gz`);
@@ -63,9 +64,7 @@ try {
     "node_modules",
     ".artifacts",
     "packages/cli/src/sandbox.ts",
-    "packages/rex/control.lua",
-    "packages/rex/control-action.lua",
-    "packages/rex/workflows.lua",
+    ...REX_RESOURCES,
   ])
     assert.ok(
       !existsSync(join(installation, file)),
@@ -84,6 +83,55 @@ try {
     run(["--version"], { ...process.env, PATH: "/usr/bin:/bin" }),
     `agent-sandbox ${version}\n`,
   );
+  const { rex: rexCli, ...info } = JSON.parse(
+    run(["plugin-info", "--json"], { ...process.env, PATH: "/usr/bin:/bin" }),
+  ).data;
+  assert.deepEqual(info, {
+    version,
+    launcher: realpathSync(binary),
+    root: realpathSync(installation),
+    platform: process.platform,
+    arch: process.arch,
+  });
+  if (rexCli) assert.equal(rexCli, realpathSync(rexCli));
+  const expectPluginError = (message: RegExp) =>
+    assert.throws(
+      () => run(["plugin-info", "--json"]),
+      (error: unknown) => {
+        const failure = error as { status: number; stdout: string };
+        return (
+          failure.status === 1 &&
+          message.test(JSON.parse(failure.stdout).error.message)
+        );
+      },
+    );
+  const imageVersions = join(installation, "packages/cli/image/versions.json");
+  const saved = readFileSync(imageVersions);
+  unlinkSync(imageVersions);
+  try {
+    expectPluginError(
+      /Missing release file: packages\/cli\/image\/versions.json/,
+    );
+  } finally {
+    writeFileSync(imageVersions, saved);
+  }
+  const manifestPath = join(installation, "package.json");
+  const manifestSource = readFileSync(manifestPath, "utf8");
+  const installedManifest = JSON.parse(manifestSource);
+  try {
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ ...installedManifest, name: "other-project" }),
+    );
+    expectPluginError(/release files do not belong to Agent Sandbox/);
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ ...installedManifest, version: "99.0.0" }),
+    );
+    expectPluginError(/executable and release files have different versions/);
+  } finally {
+    writeFileSync(manifestPath, manifestSource);
+  }
   assert.match(
     run(["--help"], { ...process.env, PATH: "/usr/bin:/bin" }),
     /Usage: agent-sandbox/,

@@ -322,9 +322,11 @@ async function registerRex(launcher: string): Promise<string> {
   const declaration = (entryName: string, moduleName: string) =>
     `require("${entryName}").setup{}\nrex.plugin({ name = "${REX_PLUGIN}", module = "${moduleName}" })`;
   const next = registeredRexConfig(original ?? "", declaration(entry, module));
-  const action = rexResource("packages/rex/control-action.lua");
-  const workflows = rexResource("packages/rex/workflows.lua");
-  const control = rexResource("packages/rex/control.lua");
+  const action = rexResource(
+    "packages/rex/lua/agent_sandbox/control-action.lua",
+  );
+  const workflows = rexResource("packages/rex/lua/agent_sandbox/workflows.lua");
+  const control = rexResource("packages/rex/lua/agent_sandbox/control.lua");
   const build = createHash("sha256")
     .update(
       JSON.stringify([path, version, launcher, action, workflows, control]),

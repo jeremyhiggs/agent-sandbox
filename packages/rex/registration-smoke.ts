@@ -166,7 +166,7 @@ try {
     query(
       "do",
       join(import.meta.dirname, "control.test.lua"),
-      `control=${join(import.meta.dirname, "control.lua")}`,
+      `control=${join(import.meta.dirname, "lua/agent_sandbox/control.lua")}`,
       "--json",
     ),
     { ok: true },

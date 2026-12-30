@@ -26,7 +26,7 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { isSea } from "node:sea";
+import { getAsset, isSea } from "node:sea";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { executable, failureExitCode, run } from "../../../scripts/process.ts";
@@ -63,7 +63,7 @@ import {
   prepareBuild,
 } from "./build-os.ts";
 import { importLoginFile, readLoginFile } from "./login.ts";
-import { CACHE_ROOT, ROOT } from "./paths.ts";
+import { CACHE_ROOT, PACKAGED, ROOT } from "./paths.ts";
 import { registerIntegration } from "./register.ts";
 import {
   engineArgs,
@@ -1605,6 +1605,65 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
   const input = process.argv.slice(2);
   let command = input[0]?.startsWith("-") ? "unknown" : (input[0] ?? "help");
   try {
+    if (command === "plugin-info") {
+      const { values } = parseArgs({
+        args: input.slice(1),
+        options: { json: flag },
+      });
+      if (!isSea() || !PACKAGED)
+        throw new Error("Use the complete Agent Sandbox release package.");
+      if (
+        !(process.platform === "darwin" && process.arch === "arm64") &&
+        !(process.platform === "linux" && process.arch === "x64")
+      )
+        throw new Error(
+          "Agent Sandbox requires an Apple silicon or Linux x86_64 release.",
+        );
+      for (const file of [
+        "Dockerfile",
+        "mise.toml",
+        "mise.lock",
+        "package.json",
+        "packages/cli/image/versions.json",
+      ]) {
+        if (!statSync(join(ROOT, file), { throwIfNoEntry: false })?.isFile())
+          throw new Error(
+            `Missing release file: ${file}. Keep it beside the launcher.`,
+          );
+      }
+      const { name, version } = JSON.parse(getAsset("package.json", "utf8"));
+      const manifest = JSON.parse(
+        readFileSync(join(ROOT, "package.json"), "utf8"),
+      );
+      if (manifest.name !== name)
+        throw new Error("The release files do not belong to Agent Sandbox.");
+      if (
+        typeof version !== "string" ||
+        !version ||
+        manifest.version !== version
+      )
+        throw new Error(
+          "The Agent Sandbox executable and release files have different versions.",
+        );
+      let rex: string | undefined;
+      try {
+        const path = realpathSync(executable("rex"));
+        if (statSync(path).isFile()) rex = path;
+      } catch {
+        // Amber reports a missing Rex CLI separately from a missing launcher.
+      }
+      const info = {
+        version,
+        launcher: realpathSync(process.execPath),
+        root: ROOT,
+        platform: process.platform,
+        arch: process.arch,
+        rex,
+      };
+      if (values.json) jsonResult(command, info);
+      else console.log(JSON.stringify(info));
+      return;
+    }
     if (command === "ui") {
       const { values } = parseArgs({
         args: input.slice(1),

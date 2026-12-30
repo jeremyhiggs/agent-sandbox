@@ -253,6 +253,11 @@ run = "node packages/rex/control-smoke.ts --capture"
 description = "Check registration and reload against a disposable Rex server"
 run = "node packages/rex/registration-smoke.ts"
 
+[tasks."test:smoke:amber"]
+description = "Test the packaged launcher and pinned Amber plugin on disposable Rex"
+depends = ["package"]
+run = "node packages/rex/control-smoke.ts --amber"
+
 [tasks."screenshots:herdr"]
 description = "Capture the checkout picker and lifecycle confirmations in an isolated Herdr window"
 run = "node packages/herdr/screenshots.ts"

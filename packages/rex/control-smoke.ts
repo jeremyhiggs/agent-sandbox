@@ -22,18 +22,25 @@ import { BUILD_ARTIFACTS, CLI_ENTRY } from "../cli/src/paths.ts";
 import { recordViewport, type Viewport } from "./record-viewport.ts";
 import { findRexBinary, rexControlFlavor } from "./session.ts";
 
-const capture = process.argv[2] === "--capture";
+const args = new Set(process.argv.slice(2));
+const capture = args.has("--capture");
+const amber = args.has("--amber");
+const configOnly = amber && args.has("--config-only");
 const linux = process.platform === "linux";
 requireSmokeHost();
-requireSmokeImage();
+if (!configOnly) requireSmokeImage();
 mkdirSync(BUILD_ARTIFACTS, { recursive: true });
 const output = capture
   ? mkdtempSync(join(BUILD_ARTIFACTS, "rex-control-capture-"))
   : undefined;
-const root = realpathSync(mkdtempSync("/tmp/as-rex-"));
-const endpoint = `unix://${root}/rex.sock`;
+const socketDir = realpathSync(mkdtempSync("/tmp/as-rex-"));
+const root = amber
+  ? mkdtempSync(join(BUILD_ARTIFACTS, "amber-smoke-"))
+  : socketDir;
+const socket = join(socketDir, "rex.sock");
+const endpoint = `unix://${socket}`;
 const home = join(root, "home");
-const runtime = join(root, "runtime");
+const runtime = join(socketDir, "runtime");
 const config = join(root, "init.lua");
 const names = new Set<string>();
 const env = Object.fromEntries(
@@ -42,6 +49,8 @@ const env = Object.fromEntries(
 Object.assign(env, {
   HOME: linux ? home : process.env.HOME,
   XDG_CONFIG_HOME: join(root, "config"),
+  XDG_DATA_HOME: join(root, "data"),
+  XDG_STATE_HOME: join(root, "state-home"),
   XDG_RUNTIME_DIR: runtime,
   REX_CONFIG: config,
   REX_SERVER: endpoint,
@@ -57,12 +66,17 @@ const rex = (...args: string[]) =>
       timeout: 20_000,
     },
   );
+let launcher: string | undefined;
 const cli = (args: string[]) =>
-  execFileSync(process.execPath, [CLI_ENTRY, ...args], {
-    encoding: "utf8",
-    env,
-    timeout: 60_000,
-  });
+  execFileSync(
+    launcher ?? process.execPath,
+    launcher ? args : [CLI_ENTRY, ...args],
+    {
+      encoding: "utf8",
+      env,
+      timeout: 60_000,
+    },
+  );
 
 async function waitFor(description: string, ready: () => boolean) {
   const deadline = Date.now() + 12_000;
@@ -84,12 +98,19 @@ let server: ReturnType<typeof spawn> | undefined;
 let controller: string | undefined;
 try {
   for (const path of [home, runtime]) mkdirSync(path, { mode: 0o700 });
-  writeFileSync(
-    join(root, "agent-sandbox"),
-    `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(CLI_ENTRY)} "$@"\n`,
-    { mode: 0o700 },
-  );
-  cli(["register", "rex"]);
+  const fixture = amber
+    ? (await import("./amber-fixture.ts")).amberFixture(root, env)
+    : undefined;
+  if (fixture) {
+    launcher = fixture.launcher;
+  } else {
+    writeFileSync(
+      join(root, "agent-sandbox"),
+      `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(CLI_ENTRY)} "$@"\n`,
+      { mode: 0o700 },
+    );
+    cli(["register", "rex"]);
+  }
   server = spawn(
     findRexBinary(),
     [
@@ -109,16 +130,15 @@ try {
     { env, stdio: "inherit" },
   );
   await once(server, "spawn");
-  await waitFor(
-    "the Agent Sandbox block type",
-    () =>
-      existsSync(join(root, "rex.sock")) &&
-      Boolean(rexControlFlavor(JSON.parse(rex("block", "types", "--json")))),
+  await waitFor("the disposable Rex socket", () => existsSync(socket));
+  await fixture?.install(rex, waitFor);
+  await waitFor("the Agent Sandbox block type", () =>
+    Boolean(rexControlFlavor(JSON.parse(rex("block", "types", "--json")))),
   );
   rex(
     "do",
     join(import.meta.dirname, "workflows.test.lua"),
-    `workflow=${join(import.meta.dirname, "workflows.lua")}`,
+    `workflow=${join(import.meta.dirname, "lua/agent_sandbox/workflows.lua")}`,
   );
 
   const session: string = JSON.parse(
@@ -315,27 +335,33 @@ try {
     names.delete(name);
   }
 
-  if (output) {
-    const desktop = linux ? "linux-desktop" : "macos-desktop";
-    for (const [layout, width, height] of [
-      [desktop, 1280, 800],
-      ["iphone-viewport", 430, 932],
-    ] as const) {
-      await recordViewport(
-        join(root, layout),
-        join(output, layout),
-        width,
-        height,
-        run,
-      );
-    }
-    console.log(`Live Rex block captures saved in ${output}`);
+  if (configOnly) {
+    console.log(
+      "Rex opened the Amber block and returned focus after closing it.",
+    );
   } else {
-    await run({ columns: 100, rows: 32, show: async () => {} });
+    if (output) {
+      const desktop = linux ? "linux-desktop" : "macos-desktop";
+      for (const [layout, width, height] of [
+        [desktop, 1280, 800],
+        ["iphone-viewport", 430, 932],
+      ] as const) {
+        await recordViewport(
+          join(root, layout),
+          join(output, layout),
+          width,
+          height,
+          run,
+        );
+      }
+      console.log(`Live Rex block captures saved in ${output}`);
+    } else {
+      await run({ columns: 100, rows: 32, show: async () => {} });
+    }
+    console.log(
+      `Rex block verified: open, launch, ${linux ? "inspection, " : ""}cancel stop, stop, restart and focus restoration.`,
+    );
   }
-  console.log(
-    `Rex block verified: open, launch, ${linux ? "inspection, " : ""}cancel stop, stop, restart and focus restoration.`,
-  );
 } finally {
   try {
     for (const name of names) {
@@ -352,5 +378,6 @@ try {
       await exited;
     }
     rmSync(root, { recursive: true, force: true });
+    if (socketDir !== root) rmSync(socketDir, { recursive: true, force: true });
   }
 }

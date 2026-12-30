@@ -43,9 +43,12 @@ try {
       output: executable,
       execArgvExtension: "none",
       disableExperimentalSEAWarning: true,
-      assets: Object.fromEntries(
-        REX_RESOURCES.map((file) => [file, join(ROOT, file)]),
-      ),
+      assets: {
+        "package.json": join(ROOT, "package.json"),
+        ...Object.fromEntries(
+          REX_RESOURCES.map((file) => [file, join(ROOT, file)]),
+        ),
+      },
     }),
   );
   execFileSync(process.execPath, ["--build-sea", sea], { stdio: "inherit" });

@@ -105,7 +105,7 @@ try {
   rex(
     "do",
     join(import.meta.dirname, "workflows.test.lua"),
-    `workflow=${join(import.meta.dirname, "workflows.lua")}`,
+    `workflow=${join(import.meta.dirname, "lua/agent_sandbox/workflows.lua")}`,
   );
 
   attemptedLaunch = true;

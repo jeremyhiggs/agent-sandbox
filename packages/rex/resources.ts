@@ -4,9 +4,9 @@ import { getAsset, isSea } from "node:sea";
 import { ROOT } from "../cli/src/paths.ts";
 
 export const REX_RESOURCES = [
-  "packages/rex/control-action.lua",
-  "packages/rex/control.lua",
-  "packages/rex/workflows.lua",
+  "packages/rex/lua/agent_sandbox/control-action.lua",
+  "packages/rex/lua/agent_sandbox/control.lua",
+  "packages/rex/lua/agent_sandbox/workflows.lua",
 ] as const;
 
 export function rexResource(file: (typeof REX_RESOURCES)[number]): string {

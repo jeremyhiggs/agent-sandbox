@@ -2,14 +2,14 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: scripts/podman-security.sh {build|runtime|scan|audit|check|rex|rex-capture}"
+  echo "Usage: scripts/podman-security.sh {build|runtime|scan|audit|check|rex|rex-capture|rex-amber}"
 }
 
 if [[ $# == 0 || ($# == 1 && ($1 == --help || $1 == -h)) ]]; then
   usage
   exit 0
 fi
-if [[ $# != 1 || ! $1 =~ ^(build|runtime|scan|audit|check|rex|rex-capture)$ ]]; then
+if [[ $# != 1 || ! $1 =~ ^(build|runtime|scan|audit|check|rex|rex-capture|rex-amber)$ ]]; then
   usage >&2
   exit 2
 fi
@@ -53,7 +53,9 @@ trap 'rm -f -- "$shim/podman"; rmdir -- "$shim"' EXIT
 cat >"$shim/podman" <<'SH'
 #!/bin/sh
 # Keep Podman's runtime socket paths short. Builds and exports use the worktree.
-if [ "${2-}" = run ]; then export TMPDIR=/tmp; fi
+case ${2-} in
+  run|start) export TMPDIR=/tmp ;;
+esac
 export XDG_RUNTIME_DIR="$AGENT_SANDBOX_VERIFY_RUNTIME"
 exec "$AGENT_SANDBOX_VERIFY_PODMAN" \
   --root "$AGENT_SANDBOX_VERIFY_STATE/store" \
@@ -69,6 +71,7 @@ case $1 in
   scan) mise run scan ;;
   rex) mise exec -- node packages/rex/control-smoke.ts ;;
   rex-capture) mise run capture:rex ;;
+  rex-amber) mise run test:smoke:amber ;;
   check)
     mise run build
     runtime_status=0

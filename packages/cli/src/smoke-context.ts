@@ -33,7 +33,7 @@ const excluded = [
   "scripts/private.ts",
   "packages/cli/src/sandbox.ts",
   "packages/herdr/launch/main.js",
-  "packages/rex/control.lua",
+  "packages/rex/lua/agent_sandbox/control.lua",
   "packages/cli/image/private.json",
   "packages/cli/image/tools/codex/node_modules/private",
   "packages/cli/image/tools/codex/other.json",
