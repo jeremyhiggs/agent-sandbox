@@ -14,7 +14,7 @@ On Linux x86_64, [set up rootless Podman](docs/usage.md#linux-x86_64) first.
 Both native releases include Node.js.
 
 ```sh
-mise use -g github:jeremyhiggs/agent-sandbox@0.4.0
+mise use -g github:jeremyhiggs/agent-sandbox@0.5.0
 mise x -- agent-sandbox --version
 ```
 
@@ -52,8 +52,9 @@ Use `--agent claude`, `--agent opencode` or `--agent agy` for other agents.
 Omit `--agent` to open Bash. If the image is missing, the first launch builds it.
 Each sandbox defaults to 4 CPUs and 4 GB RAM. Choose resources and mounts at creation.
 
-In Rex Server 1.1, choose **Agent Sandbox…** or run `agent-sandbox ui` from a
-host terminal. The block handles launch, start, stop and sandbox inspection.
+The Agent Sandbox custom block UI requires Rex Server 1.1 (preview 4 or later).
+Choose **Agent Sandbox…** or run `agent-sandbox ui`
+from a host terminal to launch, start, stop or inspect a sandbox.
 New sandboxes use guest-only login and leave nested containers off.
 [Rex block setup](docs/usage.md#rex-supervision) · [Amber setup](docs/usage.md#amber-registration) · [Record the block](docs/verification.md#capture-the-rex-block)
 

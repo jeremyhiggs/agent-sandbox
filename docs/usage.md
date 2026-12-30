@@ -18,7 +18,7 @@ Use global Mise to install the CLI on Linux x86_64 or Apple silicon.
 On Linux, [set up rootless Podman](#linux-x86_64) first.
 
 ```sh
-mise use -g github:jeremyhiggs/agent-sandbox@0.4.0
+mise use -g github:jeremyhiggs/agent-sandbox@0.5.0
 mise x -- agent-sandbox --version
 ```
 
@@ -43,7 +43,7 @@ case "$(uname -sm)" in
   "Linux x86_64") target=linux-x64 ;;
   *) exit 1 ;;
 esac
-name="agent-sandbox-0.4.0-$target"
+name="agent-sandbox-0.5.0-$target"
 awk -v file="$name.tar.gz" '$2 == file' SHA256SUMS |
   if [ "$target" = linux-x64 ]; then
     sha256sum -c -
@@ -284,12 +284,12 @@ mise x -- agent-sandbox register rex
 ```
 
 Registration writes two Lua modules beside the Rex config entry point. A
-0.4.0 install uses these files under `~/.config/rex/`.
+0.5.0 install uses these files under `~/.config/rex/`.
 
 ```text
 init.lua
-agent_sandbox_0_4_0.lua
-agent_sandbox_control_0_4_0.lua
+agent_sandbox_0_5_0.lua
+agent_sandbox_control_0_5_0.lua
 ```
 
 The launcher carries the Lua source. The installer adds this section to
@@ -298,8 +298,8 @@ their managed markers.
 
 ```lua
 -- agent-sandbox:start
-require("agent_sandbox_0_4_0").setup{}
-rex.plugin({ name = "agent-sandbox-control", module = "agent_sandbox_control_0_4_0" })
+require("agent_sandbox_0_5_0").setup{}
+rex.plugin({ name = "agent-sandbox-control", module = "agent_sandbox_control_0_5_0" })
 -- agent-sandbox:end
 ```
 
@@ -322,7 +322,8 @@ Amber support for Apple silicon or Linux x86_64. Keep the full package together.
 A symlink to the launcher can point into that package.
 
 Add this entry to the existing Amber `plugins` list, with the exact tag that
-matches the installed release.
+matches the installed release. Amber loads `rex/agent_sandbox.lua` from the
+`packages/rex` subdirectory.
 
 ```lua
 {

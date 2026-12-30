@@ -2,18 +2,30 @@
 
 We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-30
 
 ### Added
 
 - Amber can load the Rex block from a pinned Agent Sandbox tag and use a
   separately installed, matching release package.
+- Inspect a Rex sandbox's state, mounts, and login sharing from the block.
+- Capture screenshots and video of the Rex block on Linux and Apple silicon.
 
 ### Changed
 
-- Rex registration installs versioned Lua modules from the launcher. It
-  replaces older Agent Sandbox registrations and verifies the action and
-  block after a local config reload.
+- Manage Rex sandboxes in a block on Rex Server 1.1 (preview 4 or later).
+  Open it from the palette, a key binding, or `agent-sandbox ui` to launch,
+  start, stop, or inspect a sandbox.
+- Standalone Rex registration installs versioned Lua modules, migrates older
+  managed entries, and verifies the action and block after reloading Rex.
+- Pull requests run routine checks automatically. One approval per run gates
+  clean packaging and native checks on Apple silicon and Linux x86_64.
+
+### Security
+
+- Updated Chrome for Testing to `159.0.8154.112` and Node.js to `26.15.1`.
+- Updated host tools and Wolfi packages. Updated pnpm to `12.31.0` and removed
+  the Trivy exception for the older bundled picomatch.
 
 ## [0.4.0] - 2026-12-16
 
@@ -46,7 +58,7 @@ We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](htt
   [Node.js security releases](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases)
 - Updated apko to `1.5.15` for CVE-2026-147385. Updated the Wolfi packages for
   GitHub CLI and Git LFS on both architectures for CVE-2026-97044.
-  [Remaining dependency issues](docs/reproducibility.md#known-dependency-issues)
+  [Dependency audit policy](docs/reproducibility.md#vulnerability-checks)
 
 ## [0.3.0] - 2026-12-07
 
@@ -130,6 +142,7 @@ Known limits in 0.1.0:
 - Guest execution requires Apple Container. Docker supports image builds and scans. The amd64 OpenCode image requires AVX2.
 - Host login reuse supported only Codex's read-only auth file, with refresh and VM-boundary limitations. See [authentication](docs/sharing.md#authentication-limitations).
 
+[0.5.0]: https://github.com/jeremyhiggs/agent-sandbox/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jeremyhiggs/agent-sandbox/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jeremyhiggs/agent-sandbox/releases/tag/v0.3.0
 [0.2.0]: https://github.com/jeremyhiggs/agent-sandbox/releases/tag/v0.2.0
