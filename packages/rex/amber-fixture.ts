@@ -54,7 +54,7 @@ export function amberFixture(root: string, env: NodeJS.ProcessEnv) {
   const git = (dir: string, ...args: string[]) =>
     execFileSync("git", ["-C", dir, ...args], options).trim();
   const amber = (...args: string[]) => execFileSync(AMBER_BIN, args, options);
-  cpSync(join(ROOT, "packages/rex/lua"), join(fixture, "packages/rex/lua"), {
+  cpSync(join(ROOT, "packages/rex/rex"), join(fixture, "packages/rex/rex"), {
     recursive: true,
   });
   copyFileSync(join(ROOT, "package.json"), join(fixture, "package.json"));
@@ -86,10 +86,10 @@ export function amberFixture(root: string, env: NodeJS.ProcessEnv) {
   copyFileSync(join(ROOT, "package.json"), manifest);
   const upgraded = "Amber revision fixture";
   for (const [file, title] of [
-    ["control-action.lua", "Open Agent Sandbox"],
-    ["control.lua", "Manage Agent Sandbox"],
+    ["actions.lua", "Open Agent Sandbox"],
+    ["block.lua", "Manage Agent Sandbox"],
   ]) {
-    const path = join(fixture, "packages/rex/lua/agent_sandbox", file);
+    const path = join(fixture, "packages/rex/rex/agent_sandbox", file);
     const original = readFileSync(path, "utf8");
     const next = original.replace(
       `description = "${title}`,
@@ -255,7 +255,7 @@ ${configSource({ launcher: localLauncher, localPath: checkout })}`,
         JSON.parse(withRex.stdout).plugins.some(
           (entry: { module_file: string }) =>
             entry.module_file ===
-            join(checkout, "packages/rex/lua/agent_sandbox/block.lua"),
+            join(checkout, "packages/rex/rex/agent_sandbox/block.lua"),
         ),
       );
       writeFileSync(

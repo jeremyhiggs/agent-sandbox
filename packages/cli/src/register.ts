@@ -322,15 +322,11 @@ async function registerRex(launcher: string): Promise<string> {
   const declaration = (entryName: string, moduleName: string) =>
     `require("${entryName}").setup{}\nrex.plugin({ name = "${REX_PLUGIN}", module = "${moduleName}" })`;
   const next = registeredRexConfig(original ?? "", declaration(entry, module));
-  const action = rexResource(
-    "packages/rex/lua/agent_sandbox/control-action.lua",
-  );
-  const workflows = rexResource("packages/rex/lua/agent_sandbox/workflows.lua");
-  const control = rexResource("packages/rex/lua/agent_sandbox/control.lua");
+  const action = rexResource("packages/rex/rex/agent_sandbox/actions.lua");
+  const workflows = rexResource("packages/rex/rex/agent_sandbox/workflows.lua");
+  const block = rexResource("packages/rex/rex/agent_sandbox/block.lua");
   const build = createHash("sha256")
-    .update(
-      JSON.stringify([path, version, launcher, action, workflows, control]),
-    )
+    .update(JSON.stringify([path, version, launcher, action, workflows, block]))
     .digest("hex")
     .slice(0, 16);
   const temp = `agent_sandbox_stage_${randomUUID().replaceAll("-", "")}`;
@@ -380,7 +376,7 @@ async function registerRex(launcher: string): Promise<string> {
     );
     prepare(
       blockFile,
-      `${REX_GENERATED}local workflows = (function()\n${workflows}\nend)()\nlocal setup = (function()\n${control}\nend)()\nsetup(${luaQuote(launcher)}, workflows, ${luaQuote(build)})\n`,
+      `${REX_GENERATED}local workflows = (function()\n${workflows}\nend)()\nlocal setup = function(...)\n${block}\nend\nsetup(${luaQuote(launcher)}, workflows, ${luaQuote(build)})\n`,
       join(dir, `${stageControl}.lua`),
       true,
     );

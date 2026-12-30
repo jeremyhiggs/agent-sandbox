@@ -137,8 +137,8 @@ try {
   );
   rex(
     "do",
-    join(import.meta.dirname, "workflows.test.lua"),
-    `workflow=${join(import.meta.dirname, "lua/agent_sandbox/workflows.lua")}`,
+    join(import.meta.dirname, "tests/workflows.test.lua"),
+    `workflow=${join(import.meta.dirname, "rex/agent_sandbox/workflows.lua")}`,
   );
 
   const session: string = JSON.parse(

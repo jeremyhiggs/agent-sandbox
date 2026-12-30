@@ -37,10 +37,9 @@ local mock = {
   end,
 }
 
-local source = assert(loadfile(rex.args.control))
+local source = assert(loadfile(rex.args.block))
 setfenv(source, setmetatable({ rex = mock }, { __index = _G }))
-local setup = source()
-setup("fixture-launcher", function()
+source("fixture-launcher", function()
   return {}
 end, "fixture")
 

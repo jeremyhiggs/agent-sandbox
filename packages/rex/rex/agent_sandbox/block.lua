@@ -52,7 +52,7 @@ local commands = {
   { id = "inspect", title = "Inspect this sandbox" },
 }
 
-return function(launcher, workflows, build)
+local function setup(launcher, workflows, build)
   local path = (os.getenv("PATH") or "/usr/bin:/bin") .. ":/opt/homebrew/bin:/usr/local/bin"
   local home_dir = os.getenv("HOME")
   if home_dir then
@@ -374,3 +374,10 @@ return function(launcher, workflows, build)
     },
   })
 end
+
+local launcher, workflows, build = ...
+if build == nil then
+  local settings = rex.settings
+  launcher, workflows, build = settings.launcher, require("agent_sandbox.workflows"), settings.version
+end
+setup(launcher, workflows, build)

@@ -70,7 +70,7 @@ function M.setup(opts, ctx)
     module = "agent_sandbox.block",
     settings = { launcher = binary, version = version, revision = ctx.commit },
   })
-  require("agent_sandbox.control-action")(version)
+  require("agent_sandbox.actions")(version)
 end
 
 return M

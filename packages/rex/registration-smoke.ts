@@ -165,8 +165,8 @@ try {
   assert.deepEqual(
     query(
       "do",
-      join(import.meta.dirname, "control.test.lua"),
-      `control=${join(import.meta.dirname, "lua/agent_sandbox/control.lua")}`,
+      join(import.meta.dirname, "tests/block.test.lua"),
+      `block=${join(import.meta.dirname, "rex/agent_sandbox/block.lua")}`,
       "--json",
     ),
     { ok: true },
