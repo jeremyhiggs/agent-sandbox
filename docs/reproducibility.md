@@ -140,6 +140,11 @@ even if there is no fix. Image scans also block High and Critical secret
 findings. CI saves SBOMs and full reports, including suppressed and lower
 severity findings. See [where to find them](verification.md#reports-and-scan-coverage).
 
+The exception covers the OpenTelemetry 1.47.0 exporters in host `apko` 1.5.28.
+It applies to CVE-2026-162186, CVE-2026-162188, and CVE-2026-162195.
+The exception expires on January 6, 2027. Remove it when an apko release
+includes OpenTelemetry 1.48.0 or later. [Upstream fix](https://github.com/chainguard-dev/apko/pull/2748)
+
 Hashes show that files match their pins. They do not prove that files lack flaws. Trivy does not cover every native download or Chrome fix. The Chrome audit reads Google's Linux desktop stable release notes. It fails on newer fixes at Medium or higher. It cannot match fixes with no public severity rating.
 
 ## Limits

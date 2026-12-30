@@ -1,1 +1,20 @@
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-162186
+    paths: [apko]
+    purls:
+      - pkg:golang/go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@v1.47.0
+    expired_at: 2027-01-06
+    statement: Temporary exception for the host apko 1.5.28 binary pending an upstream release with OpenTelemetry 1.48.0.
+  - id: CVE-2026-162188
+    paths: [apko]
+    purls:
+      - pkg:golang/go.opentelemetry.io/otel/exporters/otlp/otlptrace@v1.47.0
+      - pkg:golang/go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@v1.47.0
+    expired_at: 2027-01-06
+    statement: Temporary exception for the host apko 1.5.28 binary pending an upstream release with OpenTelemetry 1.48.0.
+  - id: CVE-2026-162195
+    paths: [apko]
+    purls:
+      - pkg:golang/go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@v1.47.0
+    expired_at: 2027-01-06
+    statement: Temporary exception for the host apko 1.5.28 binary pending an upstream release with OpenTelemetry 1.48.0.
