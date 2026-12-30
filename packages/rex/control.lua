@@ -52,7 +52,13 @@ local commands = {
   { id = "inspect", title = "Inspect this sandbox" },
 }
 
-return function(launcher, workflows)
+return function(launcher, workflows, build)
+  local path = (os.getenv("PATH") or "/usr/bin:/bin") .. ":/opt/homebrew/bin:/usr/local/bin"
+  local home_dir = os.getenv("HOME")
+  if home_dir then
+    path = path .. ":" .. home_dir .. "/.local/bin"
+  end
+
   local function yield(kind)
     return function(...)
       return coroutine.yield({ kind = kind, args = { ... } })
@@ -63,9 +69,12 @@ return function(launcher, workflows)
 
   local function exec(argv, endpoint, timeout)
     local reply = rex.exec(argv, {
-      env = { REX_SERVER = endpoint, AGENT_SANDBOX_REX_PREVIEW = "1" },
+      env = { REX_SERVER = endpoint, AGENT_SANDBOX_REX_PREVIEW = "1", PATH = path },
       timeout = timeout,
     })
+    if reply and reply.timed_out then
+      return nil, "Agent Sandbox timed out. Check its status before retrying."
+    end
     local result = reply and rex.json.decode(reply.stdout or "")
     if reply and reply.ok and type(result) == "table" and result.ok then
       return result.data
@@ -116,7 +125,7 @@ return function(launcher, workflows)
         if endpoint then
           ui.view, ui.status = "waiting", "Running " .. args[1][2] .. "…"
           self:redraw()
-          value, reason = exec(args[1], endpoint, args[3])
+          value, reason = exec(args[1], endpoint, args[2])
           ui.status = nil
         else
           value, reason = nil, context
@@ -275,12 +284,21 @@ return function(launcher, workflows)
     end
   end
 
-  local function key(self, event)
-    local ui, k = self.cache, event.key
-    if ui.busy then
-      return
-    end
+  local function interact(self, operation, ...)
+    local ui = self.cache
     ui.busy = true
+    local ok, closed = pcall(operation, self, ...)
+    ui.busy = false
+    if not ok then
+      home(ui, "Agent Sandbox could not complete the action. Check its status before retrying.")
+    end
+    if not ok or not closed then
+      self:redraw()
+    end
+  end
+
+  local function handle_key(self, event)
+    local ui, k = self.cache, event.key
     if ui.view == "inspect" then
       if k == "esc" then
         home(ui)
@@ -292,8 +310,10 @@ return function(launcher, workflows)
     elseif k == "esc" and ui.worker then
       advance(self, nil, "cancelled")
     elseif k == "esc" and ui.view == "menu" then
-      rex.call("block.close", { session_id = self.options.session_id, block_id = self.id })
-      return true
+      if rex.call("block.close", { session_id = self.options.session_id, block_id = self.id }) then
+        return true
+      end
+      ui.status = "Could not close Agent Sandbox. Try again."
     elseif ui.view == "input" then
       if k == "enter" then
         advance(self, ui.field.text)
@@ -319,14 +339,20 @@ return function(launcher, workflows)
         end
       end
     end
-    ui.busy = false
-    self:redraw()
+  end
+
+  local function key(self, event)
+    if self.cache.busy then
+      return
+    end
+    interact(self, handle_key, event)
     return true
   end
 
   rex.block_type({
     name = flavor,
     title = "Agent Sandbox",
+    description = "Manage Agent Sandbox (build " .. build .. ")",
     options = { session_id = "string", origin = "string?" },
     create = function(self)
       home(self.cache)
@@ -341,10 +367,7 @@ return function(launcher, workflows)
           if self.cache.busy or self.cache.worker then
             error("Finish or cancel the current prompt first.", 0)
           end
-          self.cache.busy = true
-          open_screen(self, args.screen)
-          self.cache.busy = false
-          self:redraw()
+          interact(self, open_screen, args.screen)
           return {}
         end,
       },

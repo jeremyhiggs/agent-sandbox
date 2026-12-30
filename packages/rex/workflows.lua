@@ -39,8 +39,8 @@ return function(launcher, api)
     return value
   end
 
-  local function request(argv, env, timeout, optional)
-    local result, reason = api.exec(argv, env, timeout)
+  local function request(argv, timeout, optional)
+    local result, reason = api.exec(argv, timeout)
     if not result and not optional then
       error(reason, 0)
     end
@@ -58,12 +58,12 @@ return function(launcher, api)
     return answer(api.pick({ title = title, placeholder = placeholder, items = choices }))
   end
 
-  local function launch_context(path, env)
+  local function launch_context(path)
     local context_args = { launcher, "palette-context", "--json" }
     if path then
       context_args[#context_args + 1] = "--mount-git=" .. path
     end
-    return request(context_args, env, 10)
+    return request(context_args, 10)
   end
 
   local function enter_path(title, confirm, value)
@@ -84,7 +84,7 @@ return function(launcher, api)
     error("Enter an absolute folder path or a path beginning with ~/.", 0)
   end
 
-  local function choose_checkout(context, state, env)
+  local function choose_checkout(context, state)
     local current = type(context.checkout) == "string" and context.checkout or nil
     local checkout_error
     local function load_projects(refresh, root)
@@ -95,7 +95,7 @@ return function(launcher, api)
       if refresh then
         argv[#argv + 1] = "--refresh"
       end
-      local listing = request(argv, env, 30, true)
+      local listing = request(argv, 30, true)
       if listing then
         state.root, state.listing = root, listing
       else
@@ -157,7 +157,7 @@ return function(launcher, api)
           )
         end
         if path then
-          local selected = launch_context(path, env)
+          local selected = launch_context(path)
           if type(selected.checkout) ~= "string" or (choice ~= "path" and selected.checkout ~= path) then
             checkout_error = "Checkout unavailable — choose another or refresh"
           else
@@ -168,8 +168,8 @@ return function(launcher, api)
     end
   end
 
-  local function launch(ctx, server, env)
-    local initial = launch_context(focused_directory(ctx, server, api.call), env)
+  local function launch(ctx, server)
+    local initial = launch_context(focused_directory(ctx, server, api.call))
     local state = {}
     local current = type(initial.checkout) == "string" and initial or nil
     local program, program_title, custom_name, login, login_file, prompt, previous_program
@@ -211,7 +211,7 @@ return function(launcher, api)
           argv[#argv + 1] = "--prompt=" .. prompt
         end
       end
-      local result = request(argv, env, 300)
+      local result = request(argv, 300)
       return result
     end
     while true do
@@ -300,7 +300,7 @@ return function(launcher, api)
           return launch(choice == "current" and current or choice == "selected" and state.selected or nil)
         end
       elseif choice == "checkout" then
-        state.selected = choose_checkout(initial, state, env)
+        state.selected = choose_checkout(initial, state)
       elseif choice == "name" then
         local value = answer(api.input({ title = "Sandbox name", value = name_for(state.selected), confirm = "Save" }))
         if value then
@@ -327,8 +327,8 @@ return function(launcher, api)
   end
 
   local function lifecycle(verb, title, state)
-    return function(_ctx, _server, env)
-      local listing = request({ launcher, "palette-sandboxes", "--rex", "--json" }, env, 60)
+    return function()
+      local listing = request({ launcher, "palette-sandboxes", "--rex", "--json" }, 60)
       local items = {}
       for _, item in ipairs(listing.sandboxes or {}) do
         if item.state == state then
@@ -364,7 +364,7 @@ return function(launcher, api)
         end
         if confirmed then
           local completed = verb == "start" and "Started sandbox " or "Stopped sandbox "
-          local result = request(argv, env, 300)
+          local result = request(argv, 300)
           return result, completed .. name
         end
       end

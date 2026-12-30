@@ -44,44 +44,42 @@ local mock = {
       return value
     end,
   },
-  exec = setmetatable({}, {
-    __call = function(_, argv, opts)
-      assert(opts.env.REX_SERVER == local_endpoint)
-      calls[#calls + 1] = { unpack(argv) }
-      if argv[2] == "palette-context" then
-        local checkout = option(argv, "--mount-git=")
-        return reply({
-          checkout = checkout ~= "/work/stale" and checkout or false,
-          name = checkout == "/work/current" and "current-auto"
-            or checkout == "/work/other" and "other-auto"
-            or "sandbox-auto",
-          programs = {
-            { id = "shell", title = "Shell" },
-            { id = "codex", title = "Codex" },
-            { id = "claude", title = "Claude Code" },
-            { id = "opencode", title = "OpenCode" },
-          },
-        })
-      elseif argv[2] == "palette-checkouts" then
-        if fail_discovery then
-          fail_discovery = false
-          return { timed_out = true }
-        end
-        return reply({
-          root = option(argv, "--project-root=") or "/home",
-          checkouts = {
-            { path = "/work/other", title = "work/other" },
-            { path = "/work/stale", title = "work/stale" },
-          },
-        })
-      elseif argv[2] == "palette-sandboxes" then
-        return reply({ sandboxes = { { name = "back", state = "running" }, { name = "stopped", state = "stopped" } } })
-      elseif argv[2] == "run" or argv[2] == "start" or argv[2] == "stop" then
-        return reply({ rex_session = "new-session" })
+  exec = function(argv, timeout)
+    assert(type(timeout) == "number")
+    calls[#calls + 1] = { unpack(argv) }
+    if argv[2] == "palette-context" then
+      local checkout = option(argv, "--mount-git=")
+      return reply({
+        checkout = checkout ~= "/work/stale" and checkout or false,
+        name = checkout == "/work/current" and "current-auto"
+          or checkout == "/work/other" and "other-auto"
+          or "sandbox-auto",
+        programs = {
+          { id = "shell", title = "Shell" },
+          { id = "codex", title = "Codex" },
+          { id = "claude", title = "Claude Code" },
+          { id = "opencode", title = "OpenCode" },
+        },
+      })
+    elseif argv[2] == "palette-checkouts" then
+      if fail_discovery then
+        fail_discovery = false
+        return { timed_out = true }
       end
-      error("Unexpected launcher command: " .. argv[2])
-    end,
-  }),
+      return reply({
+        root = option(argv, "--project-root=") or "/home",
+        checkouts = {
+          { path = "/work/other", title = "work/other" },
+          { path = "/work/stale", title = "work/stale" },
+        },
+      })
+    elseif argv[2] == "palette-sandboxes" then
+      return reply({ sandboxes = { { name = "back", state = "running" }, { name = "stopped", state = "stopped" } } })
+    elseif argv[2] == "run" or argv[2] == "start" or argv[2] == "stop" then
+      return reply({ rex_session = "new-session" })
+    end
+    error("Unexpected launcher command: " .. argv[2])
+  end,
   ui = {
     pick = function(options)
       local step = next_step(options, "pick")
@@ -115,8 +113,8 @@ local controls = assert(loadfile(workflow))()("/fixture/agent-sandbox", {
   pick = mock.ui.pick,
   input = mock.ui.input,
   call = mock.call,
-  exec = function(argv, env)
-    local result = mock.exec(argv, { env = env })
+  exec = function(argv, timeout)
+    local result = mock.exec(argv, timeout)
     if result.timed_out then
       return nil, "timed out"
     end
@@ -125,7 +123,7 @@ local controls = assert(loadfile(workflow))()("/fixture/agent-sandbox", {
 })
 local function invoke(verb, prompts)
   steps, calls = prompts, {}
-  local result = controls[verb](client, { host_id = "fixture" }, { REX_SERVER = local_endpoint })
+  local result = controls[verb](client, { host_id = "fixture" })
   assert(#steps == 0, "Unconsumed prompts")
   return result
 end

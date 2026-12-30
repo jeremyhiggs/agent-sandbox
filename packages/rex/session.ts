@@ -2,6 +2,43 @@ import { accessSync, constants } from "node:fs";
 import { executable, run } from "../../scripts/process.ts";
 
 export type RexSession = { rex_server: string; rex_session: string };
+const REX_CONTROL_FLAVOR = "dev.agent-sandbox.control";
+
+export function localRexPeer(
+  status: {
+    endpoint?: unknown;
+    principal?: { kind?: string; uid?: number };
+    rex_version?: unknown;
+  } | null,
+) {
+  const { endpoint, principal, rex_version } = status ?? {};
+  if (
+    typeof endpoint !== "string" ||
+    !endpoint.startsWith("unix:///") ||
+    principal?.kind !== "peer" ||
+    principal.uid !== process.getuid?.()
+  )
+    return undefined;
+  return { endpoint, version: rex_version };
+}
+
+export function rexControlFlavor(
+  blockTypes: {
+    creators?: {
+      plugin?: string;
+      availability?: { state?: string };
+      flavors?: { flavor: string; description?: string }[];
+    }[];
+  } | null,
+) {
+  for (const creator of blockTypes?.creators ?? []) {
+    if (creator.availability?.state === "unavailable") continue;
+    const flavor = creator.flavors?.find(
+      (item) => item.flavor === REX_CONTROL_FLAVOR,
+    );
+    if (flavor) return { plugin: creator.plugin, ...flavor };
+  }
+}
 
 export function findRexBinary(): string {
   try {
@@ -37,19 +74,12 @@ function rex(args: string[], server?: string): string {
 }
 
 function localRex() {
-  const { endpoint, principal, rex_version } = JSON.parse(
-    rex(["whoami", "--json"]),
-  );
-  if (
-    typeof endpoint !== "string" ||
-    !endpoint.startsWith("unix:///") ||
-    principal?.kind !== "peer" ||
-    principal.uid !== process.getuid?.()
-  )
+  const peer = localRexPeer(JSON.parse(rex(["whoami", "--json"])));
+  if (!peer)
     throw new Error(
       "--rex requires a running local Rex server over a Unix socket",
     );
-  return { endpoint: endpoint as string, version: rex_version };
+  return peer;
 }
 
 export function supportsRexControl(version: unknown): boolean {
@@ -80,9 +110,7 @@ export function openRexControl(session?: string, requestedBlock?: string) {
       "Run agent-sandbox ui from a host Rex terminal or pass --session.",
     );
   if (
-    !rex(["block", "types", "--json"], endpoint).includes(
-      '"dev.agent-sandbox.control"',
-    )
+    !rexControlFlavor(JSON.parse(rex(["block", "types", "--json"], endpoint)))
   )
     throw new Error(
       "Run agent-sandbox register rex on this host to enable the block.",
@@ -115,7 +143,7 @@ export function openRexControl(session?: string, requestedBlock?: string) {
         "--split",
         "below",
         "--json",
-        "dev.agent-sandbox.control",
+        REX_CONTROL_FLAVOR,
         JSON.stringify({ session_id: target, origin }),
       ],
       endpoint,

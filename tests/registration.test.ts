@@ -48,17 +48,22 @@ case "$*" in
   'config check '*)
     module=$(sed -n 's/.*module = "\\([^"]*\\)".*/\\1/p' "$3")
     action=$(sed -n 's/^require("\\([^"]*\\)").*/\\1/p' "$3")
+    sed -n 's/.*setup("\\([0-9a-f]*\\)").*/\\1/p' "$(dirname "$3")/$action.lua" > "$COMMAND_LOG.next"
     printf '{"plugins":[{"name":"agent-sandbox-control","module":"%s","enabled":true}],"actions":[{"name":"open_agent_sandbox","source":"%s.lua:1"}]}\\n' "$module" "$action"
     ;;
   *'whoami --json')
     printf '{"endpoint":"unix:///fixture/rex.sock","rex_version":"%s","principal":{"kind":"peer","uid":%s}}\\n' "$FIXTURE_REX_VERSION" "$(id -u)" ;;
-  *'config reload --json') touch "$COMMAND_LOG.reload"; printf '{}\\n' ;;
-  *'server status --json')
-    if [ -f "$COMMAND_LOG.reload" ]; then
-      printf '{"plugins":[{"name":"agent-sandbox-control","pid":12}]}\\n'
-    else printf '{}\\n'; fi ;;
-  *'actions --json') printf '{"actions":[{"name":"open_agent_sandbox"}]}\\n' ;;
-  *'block types --json') printf '{"creators":[{"flavors":[{"flavor":"dev.agent-sandbox.control"}]}]}\\n' ;;
+  *'config reload --json')
+    if [ "$FIXTURE_STALE_PLUGIN" != 1 ]; then
+      cp "$COMMAND_LOG.next" "$COMMAND_LOG.loaded"
+    fi
+    printf '{}\\n' ;;
+  *'actions --json')
+    build=$(cat "$COMMAND_LOG.loaded" 2>/dev/null || true)
+    printf '{"actions":[{"name":"open_agent_sandbox","description":"Open Agent Sandbox (build %s)"}]}\\n' "$build" ;;
+  *'block types --json')
+    build=$(cat "$COMMAND_LOG.loaded" 2>/dev/null || true)
+    printf '{"creators":[{"plugin":"agent-sandbox-control","flavors":[{"flavor":"dev.agent-sandbox.control","description":"Manage Agent Sandbox (build %s)"}]}]}\\n' "$build" ;;
 esac
 `,
       { mode: 0o755 },
@@ -156,6 +161,26 @@ test("Rex validation failure or ambiguous marker leaves existing configuration u
     assert.equal(
       readFileSync(config, "utf8"),
       "-- agent-sandbox:start\n-- unrelated\n",
+    );
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("Rex registration retries reload when the old plugin survives the first attempt", () => {
+  const f = fixture();
+  try {
+    writeFileSync(`${f.log}.loaded`, "old-build\n");
+    const first = f.register("rex", { FIXTURE_STALE_PLUGIN: "1" });
+    assert.notEqual(first.status, 0);
+    assert.match(first.stderr, /updated block plugin did not become available/);
+
+    const retry = f.register("rex");
+    assert.equal(retry.status, 0, retry.stderr);
+    assert.match(retry.stdout, /Reloaded Rex and verified/);
+    assert.equal(
+      readFileSync(f.log, "utf8").match(/config reload --json/g)?.length,
+      2,
     );
   } finally {
     f.cleanup();
@@ -273,6 +298,31 @@ test("alternate Rex configurations cannot replace files beside the default confi
     assert.equal(readFileSync(primary, "utf8"), "-- user settings\n");
     assert.deepEqual(readdirSync(dir), ["init.lua"]);
     assert.ok(lstatSync(alias).isSymbolicLink());
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("a dangling default Rex link allows a different alternate config and protects its target", () => {
+  const f = fixture();
+  try {
+    const dir = join(f.root, "config/rex");
+    const primary = join(dir, "init.lua");
+    const target = join(f.root, "dotfiles/settings.lua");
+    const alternate = join(f.root, "alternate/init.lua");
+    mkdirSync(dir, { recursive: true });
+    symlinkSync("../../dotfiles/settings.lua", primary);
+
+    const unrelated = f.register("rex", { REX_CONFIG: alternate });
+    assert.equal(unrelated.status, 0, unrelated.stderr);
+    assert.ok(existsSync(alternate));
+    assert.match(unrelated.stdout, /Reload skipped/);
+
+    const overwrite = f.register("rex", { REX_CONFIG: target });
+    assert.notEqual(overwrite.status, 0);
+    assert.match(overwrite.stderr, /separate directory/);
+    assert.ok(lstatSync(primary).isSymbolicLink());
+    assert.ok(!existsSync(target));
   } finally {
     f.cleanup();
   }
