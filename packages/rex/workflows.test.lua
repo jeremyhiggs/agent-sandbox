@@ -1,11 +1,9 @@
--- Test picker steps without Rex or a live container.
-local palette = rex and rex.args and rex.args.palette or arg[1]
-local actions, steps, calls, queued = {}, {}, {}, {}
+-- Check menu choices with test data.
+local workflow = rex and rex.args and rex.args.workflow or arg[1]
+local steps, calls = {}, {}
 local local_endpoint = "unix:///fixture/rex.sock"
-local remote_context = false
 local fail_discovery = false
-local client =
-  { client_id = "fixture-client", origin = "palette", session_id = "fixture-session", block_id = "fixture-block" }
+local client = { session_id = "fixture-session", block_id = "fixture-block" }
 local function reply(data)
   return { ok = true, stdout = { ok = true, data = data } }
 end
@@ -30,12 +28,8 @@ end
 local function input(title, choice, value)
   return { kind = "input", title = title, choice = choice, value = value }
 end
-rex = {
-  action = function(action)
-    actions[action.name] = action.run
-  end,
+local mock = {
   call = function(method, _args)
-    assert(not remote_context, "Remote context must not discover paths or open its socket")
     if method == "server.status" then
       return { host_id = "fixture", listeners = { { transport = "unix", endpoint = local_endpoint } } }
     elseif method == "session.describe_block" then
@@ -52,10 +46,6 @@ rex = {
   },
   exec = setmetatable({}, {
     __call = function(_, argv, opts)
-      if argv[1] == "/fixture/rex" then
-        assert(remote_context and argv[3] == "whoami" and opts.env.REX_SERVER == false)
-        return { ok = true, stdout = { endpoint = local_endpoint } }
-      end
       assert(opts.env.REX_SERVER == local_endpoint)
       calls[#calls + 1] = { unpack(argv) }
       if argv[2] == "palette-context" then
@@ -86,21 +76,6 @@ rex = {
         })
       elseif argv[2] == "palette-sandboxes" then
         return reply({ sandboxes = { { name = "back", state = "running" }, { name = "stopped", state = "stopped" } } })
-      elseif argv[2] == "rex-preview" then
-        assert(opts.env.AGENT_SANDBOX_REX_PREVIEW == "1" and option(argv, "--session=") == client.session_id)
-        if option(argv, "--approve=") then
-          assert(option(argv, "--approve=") == "review-id")
-          return reply({ transferred = true })
-        elseif option(argv, "--direction=") then
-          assert(option(argv, "--direction=") == "import" and option(argv, "--file=") == "fixture.txt")
-          return reply({
-            source = "Host fixture.txt",
-            destination = "Guest fixture.txt",
-            bytes = 8,
-            review_id = "review-id",
-          })
-        end
-        return reply({ name = "fixture", state = "running", login = "Guest only", mounts = {}, artifacts = true })
       elseif argv[2] == "run" or argv[2] == "start" or argv[2] == "stop" then
         return reply({ rex_session = "new-session" })
       end
@@ -134,34 +109,23 @@ rex = {
       return step.choice
     end,
   },
-  client = {
-    queue = function(action, args)
-      assert(action == "client.palette.toggle" or (action == "session.select" and args.session_id == "new-session"))
-      queued[#queued + 1] = action
-    end,
-  },
 }
 
-local function load_palette(preview)
-  local loader = assert(loadfile(palette))
-  local env = {
-    os = {
-      getenv = function(name)
-        if name == "AGENT_SANDBOX_REX_PREVIEW" then
-          return preview
-        end
-        return os.getenv(name)
-      end,
-    },
-  }
-  setfenv(loader, setmetatable(env, { __index = _G }))
-  loader()("/fixture/agent-sandbox", "/fixture/rex")
-end
-load_palette()
-assert(actions.agent_sandbox_inspect == nil)
-local function invoke(verb, prompts, context)
-  steps, calls, queued = prompts, {}, {}
-  local result = actions["agent_sandbox_" .. verb](context or client)
+local controls = assert(loadfile(workflow))()("/fixture/agent-sandbox", {
+  pick = mock.ui.pick,
+  input = mock.ui.input,
+  call = mock.call,
+  exec = function(argv, env)
+    local result = mock.exec(argv, { env = env })
+    if result.timed_out then
+      return nil, "timed out"
+    end
+    return result.stdout.data
+  end,
+})
+local function invoke(verb, prompts)
+  steps, calls = prompts, {}
+  local result = controls[verb](client, { host_id = "fixture" }, { REX_SERVER = local_endpoint })
   assert(#steps == 0, "Unconsumed prompts")
   return result
 end
@@ -178,7 +142,7 @@ local programs = "Launch Agent Sandbox: Program"
 local codex = "Launch Codex"
 local first = "Choose another checkout"
 local back = "__back"
-local palette_title = "Back to command palette"
+local root_back = "Back"
 local function has_flag(argv, flag)
   for _, value in ipairs(argv) do
     if value == flag then
@@ -202,25 +166,16 @@ local function state_step(title, choice, verify)
   return step
 end
 local function launch_args()
-  assert(#mutations() == 1 and #queued == 1)
+  assert(#mutations() == 1)
   return mutations()[1]
 end
--- Back opens the same client's local palette. A remote context does not expose its checkout.
-invoke("launch", { pick(programs, back, palette_title) })
-assert(#queued == 1 and queued[1] == "client.palette.toggle" and #mutations() == 0)
-remote_context = true
-invoke(
-  "launch",
-  { pick(programs, back, palette_title) },
-  { server = "remote", client_id = client.client_id, origin = client.origin }
-)
-assert(#queued == 1 and queued[1] == "client.palette.toggle" and #mutations() == 0)
-assert(option(calls[1], "--mount-git=") == nil)
-remote_context = false
+-- Back leaves the launch flow without creating a sandbox.
+invoke("launch", { pick(programs, back, root_back) })
+assert(#mutations() == 0)
 
 -- Refresh keeps the search root, then Back returns to the launch options.
 invoke("launch", {
-  pick(programs, "shell", palette_title),
+  pick(programs, "shell", root_back),
   pick("Launch Shell", "checkout", "Back"),
   pick(first, "load", "Back"),
   pick("Choose project", "refresh", "Back"),
@@ -239,7 +194,7 @@ assert(#mutations() == 0)
 
 -- A failed refresh or folder change leaves the current list and root intact.
 invoke("launch", {
-  pick(programs, "shell", palette_title),
+  pick(programs, "shell", root_back),
   pick("Launch Shell", "checkout", "Back"),
   pick(first, "load", "Back"),
   state_step("Choose project", "refresh", function()
@@ -263,7 +218,7 @@ assert(#mutations() == 0)
 
 -- Stale checkout selection never launches a sandbox.
 invoke("launch", {
-  pick(programs, "shell", palette_title),
+  pick(programs, "shell", root_back),
   pick("Launch Shell", "checkout", "Back"),
   pick(first, "load", "Back"),
   pick("Choose project", "/work/stale", "Back"),
@@ -274,17 +229,17 @@ invoke("launch", {
 })
 assert(#mutations() == 0)
 
--- Two choices launch an agent with host login, without sharing a checkout.
+-- Launch without checkout or host login by default.
 invoke("launch", {
-  pick(programs, "codex", "Back to command palette"),
+  pick(programs, "codex", "Back"),
   state_step(codex, "private", function(items)
-    assert(items[1].title == "Back")
-    check(items, "private", "detail", "Using host login")
-    check(items, "login", "title", "Disable host login in agent")
+    check(items, "login", "title", "Enable host login in agent")
+    check(items, "nested", "subtitle", "Off by default")
   end),
 })
 local argv = launch_args()
-assert(has_flag(argv, "--use-host-login") and not option(argv, "--mount-git="))
+assert(not has_flag(argv, "--use-host-login") and not option(argv, "--mount-git="))
+assert(has_flag(argv, "--no-nested-containers"))
 -- Save changes, return to the menu, and choose the shared project.
 invoke("launch", {
   pick(programs, "codex"),
@@ -302,6 +257,7 @@ invoke("launch", {
     check(items, "prompt", "subtitle", "Review code")
     check(items, "selected", "title", "Launch with selected checkout")
   end),
+  pick(codex, "login"),
   state_step(codex, "selected", function(items)
     check(items, "login", "title", "Enable host login in agent")
   end),
@@ -316,23 +272,28 @@ assert(
 -- Claude needs an explicit login file; cancellation returns to launch and does nothing.
 invoke("launch", {
   pick(programs, "claude"),
+  pick("Launch Claude Code", "login"),
   pick("Launch Claude Code", "private"),
   input("Claude setup-token file", nil),
   pick("Launch Claude Code", nil),
 })
-assert(#mutations() == 0 and #queued == 0)
+assert(#mutations() == 0)
 invoke("launch", {
   pick(programs, "claude"),
+  pick("Launch Claude Code", "login"),
   pick("Launch Claude Code", "private"),
   input("Claude setup-token file", "/fixture/token"),
 })
 argv = launch_args()
 assert(has_flag(argv, "--use-host-login") and option(argv, "--login-file=") == "/fixture/token")
 -- Back from an agent to Shell must clear host login.
-invoke(
-  "launch",
-  { pick(programs, "codex"), pick(codex, "__back"), pick(programs, "shell"), pick("Launch Shell", "current") }
-)
+invoke("launch", {
+  pick(programs, "codex"),
+  pick(codex, "login"),
+  pick(codex, "__back"),
+  pick(programs, "shell"),
+  pick("Launch Shell", "current"),
+})
 argv = launch_args()
 assert(
   not has_flag(argv, "--use-host-login")
@@ -343,6 +304,7 @@ assert(
 -- Enabling host login again must not reuse a file cleared on disable.
 invoke("launch", {
   pick(programs, "claude"),
+  pick("Launch Claude Code", "login"),
   pick("Launch Claude Code", "login_file"),
   input("Claude setup-token file", "/fixture/old"),
   pick("Launch Claude Code", "login"),
@@ -356,10 +318,12 @@ assert(option(argv, "--login-file=") == "/fixture/new")
 -- Changing agents discards the old credential file.
 invoke("launch", {
   pick(programs, "claude"),
+  pick("Launch Claude Code", "login"),
   pick("Launch Claude Code", "login_file"),
   input("Claude setup-token file", "/fixture/old"),
   pick("Launch Claude Code", back),
   pick(programs, "opencode"),
+  pick("Launch OpenCode", "login"),
   pick("Launch OpenCode", "current"),
   input("OpenCode credential export file", "/fixture/export"),
 })
@@ -414,18 +378,10 @@ invoke("launch", {
 argv = launch_args()
 assert(option(argv, "--prompt=") == nil)
 
--- Without a client, cancel without a Back row.
-local no_client_step = state_step(programs, nil, function(items)
-  for _, item in ipairs(items) do
-    assert(item.id ~= back)
-  end
-end)
-invoke("launch", { no_client_step }, { session_id = client.session_id, block_id = client.block_id })
-assert(#mutations() == 0 and #queued == 0)
-
 -- Clear a saved login file, then require a new one to launch.
 invoke("launch", {
   pick(programs, "claude"),
+  pick("Launch Claude Code", "login"),
   pick("Launch Claude Code", "login_file"),
   input("Claude setup-token file", "/fixture/old"),
   pick("Launch Claude Code", "login_file"),
@@ -438,42 +394,12 @@ assert(option(argv, "--login-file=") == "/fixture/new")
 
 -- Stopping a sandbox named 'back' must not collide with the navigation row.
 invoke("stop", {
-  pick("Stop Agent Sandbox", "back", palette_title),
+  pick("Stop Agent Sandbox", "back", root_back),
   pick("Stop back?", back, "Back"),
-  pick("Stop Agent Sandbox", back, palette_title),
+  pick("Stop Agent Sandbox", back, root_back),
 })
-assert(#mutations() == 0 and #queued == 1 and queued[1] == "client.palette.toggle")
-invoke("start", { pick("Start Agent Sandbox", back, palette_title) })
-assert(#mutations() == 0 and #queued == 1 and queued[1] == "client.palette.toggle")
+assert(#mutations() == 0)
+invoke("start", { pick("Start Agent Sandbox", back, root_back) })
+assert(#mutations() == 0)
 
-local ui_input = rex.ui.input
-rex.ui.input = nil
-load_palette("1")
-assert(actions.agent_sandbox_inspect == nil and actions.agent_sandbox_launch ~= nil)
-rex.ui.input = ui_input
-load_palette("1")
-for _, consent in ipairs({ back, "approve" }) do
-  local prompts = {
-    state_step("fixture", "import", function(items)
-      check(items, "state", "title", "Lifecycle: running")
-      check(items, "login", "title", "Login sharing: Guest only")
-    end),
-    input("Non-secret text artifact", "fixture.txt"),
-    state_step("Confirm artifact import", consent, function(items)
-      assert(items[1].title == "Cancel")
-      check(items, "source", "subtitle", "Host fixture.txt")
-      check(items, "destination", "subtitle", "Guest fixture.txt")
-    end),
-  }
-  if consent == "approve" then
-    prompts[#prompts + 1] = pick("Artifact transferred", "done")
-  end
-  invoke("inspect", prompts)
-  assert(option(calls[2], "--approve=") == nil)
-  if consent == back then
-    assert(#calls == 2)
-  else
-    assert(#calls == 3 and option(calls[3], "--approve=") == "review-id")
-  end
-end
-print("Rex palette Back, refresh scopes, retained values and lifecycle boundaries passed")
+print("Rex block workflows preserve launch choices, refresh scope and lifecycle confirmation")

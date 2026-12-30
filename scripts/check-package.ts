@@ -49,7 +49,6 @@ try {
     "mise.lock",
     "packages/cli/image/apko.lock.json",
     "packages/cli/image/versions.json",
-    "packages/rex/palette.lua",
     "packages/herdr/launch/main.js",
     "skills/agent-sandbox/SKILL.md",
   ]) {
@@ -64,6 +63,9 @@ try {
     "node_modules",
     ".artifacts",
     "packages/cli/src/sandbox.ts",
+    "packages/rex/control.lua",
+    "packages/rex/control-action.lua",
+    "packages/rex/workflows.lua",
   ])
     assert.ok(
       !existsSync(join(installation, file)),
@@ -106,8 +108,20 @@ try {
   // Other tests check the native apps.
   const tools = join(scratch, "tools");
   mkdirSync(tools);
-  for (const tool of ["rex", "herdr-app"])
-    writeFileSync(join(tools, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  writeFileSync(join(tools, "herdr-app"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+  writeFileSync(
+    join(tools, "rex"),
+    `#!/bin/sh
+if [ "$1" = config ] && [ "$2" = check ]; then
+  module=$(sed -n 's/.*module = "\\([^"]*\\)".*/\\1/p' "$3")
+  action=$(sed -n 's/^require("\\([^"]*\\)").*/\\1/p' "$3")
+  printf '{"plugins":[{"name":"agent-sandbox-control","module":"%s","enabled":true}],"actions":[{"name":"open_agent_sandbox","source":"%s.lua:1"}]}\n' "$module" "$action"
+fi
+`,
+    { mode: 0o755 },
+  );
   writeFileSync(
     join(tools, "mise"),
     `#!/bin/sh
@@ -166,9 +180,22 @@ esac
         true,
       );
     const actual = realpathSync(dir);
+    const declaration = readFileSync(rexConfig, "utf8");
+    const installedVersion: string = JSON.parse(
+      readFileSync(join(actual, "package.json"), "utf8"),
+    ).version;
+    const name = installedVersion.split(".").join("_");
+    const module = `agent_sandbox_control_${name}`;
+    assert.ok(declaration.includes(`module = "${module}"`));
+    assert.ok(declaration.includes(`require("agent_sandbox_${name}").setup{}`));
     assert.ok(
-      readFileSync(rexConfig, "utf8").includes(
-        join(actual, "packages/rex/palette.lua"),
+      readFileSync(join(scratch, `agent_sandbox_${name}.lua`), "utf8").includes(
+        'name = "open_agent_sandbox"',
+      ),
+    );
+    assert.ok(
+      readFileSync(join(scratch, module + ".lua"), "utf8").includes(
+        join(actual, "agent-sandbox"),
       ),
     );
     for (const [suffix, file] of [
@@ -210,6 +237,11 @@ esac
   assert.equal(run(["--skill"]), "# Second release fixture\n");
   assert.equal(run(["--version"]), `agent-sandbox ${secondVersion}\n`);
   registerBoth(second);
+  assert.ok(
+    existsSync(
+      join(scratch, `agent_sandbox_${version.split(".").join("_")}.lua`),
+    ),
+  );
   unlinkSync(shim);
   symlinkSync(binary, shim);
   assert.notEqual(run(["--skill"]), "# Second release fixture\n");

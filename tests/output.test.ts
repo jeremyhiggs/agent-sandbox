@@ -898,14 +898,22 @@ test("palette management lists only managed sandboxes belonging to the selected 
   fixture((root, env) => {
     env.JSON_TEST_SYSTEM_STATE = join(root, "container-service");
     const managed = { "dev.agent-container.managed": "true" };
-    const rex = { "dev.agent-container.rex-session": "session:example" };
+    const endpoint = "unix:///tmp/fixture-rex.sock";
+    const rex = {
+      "dev.agent-container.rex-session": "session:example",
+      "dev.agent-container.rex-server": endpoint,
+    };
     const entry = (id: string, state: string, labels: object) => ({
       configuration: { id, labels },
       status: { state },
     });
     env.JSON_TEST_LIST = JSON.stringify([
       entry("running-rex", "running", { ...managed, ...rex }),
-      entry("stopped-rex", "stopped", { ...managed, ...rex }),
+      entry("stopped-rex", "stopped", {
+        ...managed,
+        ...rex,
+        "dev.agent-container.rex-server": "unix:///tmp/other-rex.sock",
+      }),
       entry("stopped-herdr", "stopped", {
         ...managed,
         "dev.agent-container.herdr": "true",
@@ -924,6 +932,11 @@ test("palette management lists only managed sandboxes belonging to the selected 
     ]);
     assert.deepEqual(list("--herdr"), [
       { name: "stopped-herdr", state: "stopped" },
+    ]);
+    env.AGENT_SANDBOX_REX_PREVIEW = "1";
+    env.REX_SERVER = endpoint;
+    assert.deepEqual(list("--rex"), [
+      { name: "running-rex", state: "running" },
     ]);
     assert.equal(readFileSync(env.JSON_TEST_SYSTEM_STATE, "utf8"), "running");
   }));

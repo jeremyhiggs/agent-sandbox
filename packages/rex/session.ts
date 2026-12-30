@@ -36,8 +36,10 @@ function rex(args: string[], server?: string): string {
   }
 }
 
-export function createRexSession(name: string): RexSession {
-  const { endpoint, principal } = JSON.parse(rex(["whoami", "--json"]));
+function localRex() {
+  const { endpoint, principal, rex_version } = JSON.parse(
+    rex(["whoami", "--json"]),
+  );
   if (
     typeof endpoint !== "string" ||
     !endpoint.startsWith("unix:///") ||
@@ -47,6 +49,86 @@ export function createRexSession(name: string): RexSession {
     throw new Error(
       "--rex requires a running local Rex server over a Unix socket",
     );
+  return { endpoint: endpoint as string, version: rex_version };
+}
+
+export function supportsRexControl(version: unknown): boolean {
+  const match =
+    typeof version === "string" && /^v?(\d+)\.(\d+)\.(\d+)(.*)$/.exec(version);
+  return !(
+    !match ||
+    Number(match[1]) < 1 ||
+    (match[1] === "1" && Number(match[2]) < 1) ||
+    (match[1] === "1" &&
+      match[2] === "1" &&
+      match[3] === "0" &&
+      match[4].startsWith("-") &&
+      Number(/^-preview\.(\d+)/.exec(match[4])?.[1] ?? 0) < 4)
+  );
+}
+
+export function openRexControl(session?: string, requestedBlock?: string) {
+  const { endpoint, version } = localRex();
+  if (!supportsRexControl(version))
+    throw new Error(
+      "The Agent Sandbox block needs Rex Server 1.1 (preview 4 or later).",
+    );
+  const anchor =
+    requestedBlock ?? (session ? undefined : process.env.REX_BLOCK);
+  if (!session && !anchor)
+    throw new Error(
+      "Run agent-sandbox ui from a host Rex terminal or pass --session.",
+    );
+  if (
+    !rex(["block", "types", "--json"], endpoint).includes(
+      '"dev.agent-sandbox.control"',
+    )
+  )
+    throw new Error(
+      "Run agent-sandbox register rex on this host to enable the block.",
+    );
+  const current = JSON.parse(
+    rex(
+      [
+        "block",
+        "inspect",
+        ...(anchor ? [anchor] : []),
+        ...(session ? ["-s", session] : []),
+        "--json",
+      ],
+      endpoint,
+    ),
+  );
+  const target = current.session_id;
+  const origin = current.block?.block_id;
+  if (typeof target !== "string" || typeof origin !== "string")
+    throw new Error("Rex did not identify the target terminal.");
+  const created = JSON.parse(
+    rex(
+      [
+        "block",
+        "new",
+        "-s",
+        target,
+        "-b",
+        origin,
+        "--split",
+        "below",
+        "--json",
+        "dev.agent-sandbox.control",
+        JSON.stringify({ session_id: target, origin }),
+      ],
+      endpoint,
+    ),
+  );
+  return {
+    rex_session: target,
+    block: created.block_id ?? created.block_ids?.[0],
+  };
+}
+
+export function createRexSession(name: string): RexSession {
+  const { endpoint } = localRex();
   const { session_id } = JSON.parse(
     rex(
       ["api", "call", "session.create", JSON.stringify({ label: name })],

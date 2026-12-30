@@ -2,14 +2,14 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: scripts/podman-security.sh {build|runtime|scan|audit|check}"
+  echo "Usage: scripts/podman-security.sh {build|runtime|scan|audit|check|rex|rex-capture}"
 }
 
 if [[ $# == 0 || ($# == 1 && ($1 == --help || $1 == -h)) ]]; then
   usage
   exit 0
 fi
-if [[ $# != 1 || ! $1 =~ ^(build|runtime|scan|audit|check)$ ]]; then
+if [[ $# != 1 || ! $1 =~ ^(build|runtime|scan|audit|check|rex|rex-capture)$ ]]; then
   usage >&2
   exit 2
 fi
@@ -44,15 +44,17 @@ if ! podman=$(type -P podman); then
   echo "Podman must be on PATH." >&2
   exit 1
 fi
-export AGENT_SANDBOX_VERIFY_PODMAN AGENT_SANDBOX_VERIFY_STATE
+export AGENT_SANDBOX_VERIFY_PODMAN AGENT_SANDBOX_VERIFY_STATE AGENT_SANDBOX_VERIFY_RUNTIME
 AGENT_SANDBOX_VERIFY_PODMAN=$podman
 AGENT_SANDBOX_VERIFY_STATE=$state
+AGENT_SANDBOX_VERIFY_RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$UID}
 shim=$(mktemp -d "$state/bin.XXXXXXXX")
 trap 'rm -f -- "$shim/podman"; rmdir -- "$shim"' EXIT
 cat >"$shim/podman" <<'SH'
 #!/bin/sh
 # Keep Podman's runtime socket paths short. Builds and exports use the worktree.
 if [ "${2-}" = run ]; then export TMPDIR=/tmp; fi
+export XDG_RUNTIME_DIR="$AGENT_SANDBOX_VERIFY_RUNTIME"
 exec "$AGENT_SANDBOX_VERIFY_PODMAN" \
   --root "$AGENT_SANDBOX_VERIFY_STATE/store" \
   --runroot "$AGENT_SANDBOX_VERIFY_STATE/runroot" \
@@ -65,6 +67,8 @@ case $1 in
   build) mise run build ;;
   runtime) mise run check:image:runtime ;;
   scan) mise run scan ;;
+  rex) mise exec -- node packages/rex/control-smoke.ts ;;
+  rex-capture) mise run capture:rex ;;
   check)
     mise run build
     runtime_status=0

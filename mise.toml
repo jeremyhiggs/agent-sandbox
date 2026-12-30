@@ -245,22 +245,17 @@ description = "Check sandbox lifecycle and terminal input/output on an isolated 
 alias = "smoke:rex"
 run = "node packages/rex/smoke.ts"
 
+[tasks."capture:rex"]
+description = "Capture stills and videos from the Agent Sandbox block in isolated Rex"
+run = "node packages/rex/control-smoke.ts --capture"
+
+[tasks."test:register:rex"]
+description = "Check registration and reload against a disposable Rex server"
+run = "node packages/rex/registration-smoke.ts"
+
 [tasks."screenshots:herdr"]
 description = "Capture the checkout picker and lifecycle confirmations in an isolated Herdr window"
 run = "node packages/herdr/screenshots.ts"
-
-[tasks."screenshots:rex"]
-description = "Capture the checkout picker and lifecycle confirmations in a Rex test window"
-run = "node packages/rex/screenshots.ts"
-
-[tasks."demo:rex"]
-description = "Record a sandbox launch in a disposable Rex server and window"
-tools = { "github:openclaw/Peekaboo" = { version = "4.9.10", asset_pattern = "peekaboo-macos-universal.tar.gz", os = [
-  "macos",
-] }, ffmpeg = { version = "9.1.0", os = [
-  "macos",
-] } }
-run = "node packages/rex/demo.ts"
 
 [tasks."test:codex:live"]
 description = "Live Codex lifecycle: subscription login, shared skills, worktree, reports, commit, shell, restart and cleanup"

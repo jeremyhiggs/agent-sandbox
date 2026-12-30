@@ -13,7 +13,6 @@ export function copyRuntime(destination: string): void {
     "package.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
-    "packages/rex/palette.lua",
     "packages/cli/src/check-locks.ts",
     "packages/cli/src/paths.ts",
     "packages/cli/src/build-os.ts",

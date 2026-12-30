@@ -1,0 +1,353 @@
+local title = rex.tui.style({ bold = true, fg = "#79ded1" })
+local muted = rex.tui.style({ dim = true })
+local selected_row = rex.tui.style({ fg = "#ffffff", bg = "#294573", bold = true })
+local flavor = "dev.agent-sandbox.control"
+
+local function clean(text)
+  return (text:gsub("[%z\1-\31\127]", function(character)
+    return string.format("\\x%02X", character:byte())
+  end))
+end
+
+local function connection(self)
+  local version = rex.call("server.version", {})
+  local value = version and version.rex_version or ""
+  local major, minor, patch, suffix = value:match("^v?(%d+)%.(%d+)%.(%d+)(.*)$")
+  local preview = suffix and suffix:match("^%-preview%.(%d+)")
+  if
+    not major
+    or tonumber(major) < 1
+    or (major == "1" and tonumber(minor) < 1)
+    or (major == "1" and minor == "1" and patch == "0" and suffix:sub(1, 1) == "-" and (tonumber(preview) or 0) < 4)
+  then
+    return nil, "Agent Sandbox needs Rex Server 1.1 (preview 4 or later)."
+  end
+  local server = rex.call("server.status", {})
+  local endpoint
+  for _, listener in ipairs(server and server.listeners or {}) do
+    if listener.transport ~= "unix" then
+      return nil, "Agent Sandbox requires a local Rex server with Unix listeners only."
+    end
+    if type(listener.endpoint) == "string" and listener.endpoint:sub(1, 8) == "unix:///" then
+      endpoint = endpoint or listener.endpoint
+    end
+  end
+  if not endpoint then
+    return nil, "Agent Sandbox requires a local Rex Unix socket."
+  end
+  local assigned = rex.call("session.describe_block", {
+    session_id = self.options.session_id,
+    block_id = self.id,
+  })
+  if not assigned or not assigned.block or assigned.block.host_id ~= server.host_id then
+    return nil, "Open the block in the local Rex session."
+  end
+  return endpoint, server
+end
+
+local commands = {
+  { id = "launch", title = "Launch a sandbox" },
+  { id = "start", title = "Start a stopped sandbox" },
+  { id = "stop", title = "Stop a running sandbox" },
+  { id = "inspect", title = "Inspect this sandbox" },
+}
+
+return function(launcher, workflows)
+  local function yield(kind)
+    return function(...)
+      return coroutine.yield({ kind = kind, args = { ... } })
+    end
+  end
+  local flows =
+    workflows(launcher, { pick = yield("pick"), input = yield("input"), exec = yield("exec"), call = yield("call") })
+
+  local function exec(argv, endpoint, timeout)
+    local reply = rex.exec(argv, {
+      env = { REX_SERVER = endpoint, AGENT_SANDBOX_REX_PREVIEW = "1" },
+      timeout = timeout,
+    })
+    local result = reply and rex.json.decode(reply.stdout or "")
+    if reply and reply.ok and type(result) == "table" and result.ok then
+      return result.data
+    end
+    local err = type(result) == "table" and result.error
+    return nil,
+      type(err) == "table" and err.message or "Agent Sandbox did not answer. Check its status before retrying."
+  end
+
+  local function show_menu(ui, heading, items, filter)
+    ui.view, ui.heading, ui.items, ui.index = "menu", heading, items, 1
+    ui.field = filter and rex.tui.field({ text = "" }) or nil
+  end
+
+  local function home(ui, status)
+    ui.worker, ui.sandbox, ui.status, ui.offset = nil, nil, status, 0
+    show_menu(ui, "Manage sandboxes", commands)
+  end
+
+  local function advance(self, value, reason)
+    local ui = self.cache
+    while ui.worker do
+      local ok, next_step, notice = coroutine.resume(ui.worker, value, reason)
+      if not ok then
+        home(ui, tostring(next_step))
+        return
+      end
+      if coroutine.status(ui.worker) == "dead" then
+        local message = notice
+        if not message and next_step and next_step.rex_session then
+          message = next_step.name and ("Sandbox ready · " .. next_step.name) or "Sandbox ready"
+        end
+        home(ui, message)
+        return
+      end
+      local args = next_step.args
+      if next_step.kind == "pick" then
+        show_menu(ui, args[1].title, args[1].items, args[1].placeholder)
+        return
+      elseif next_step.kind == "input" then
+        ui.view, ui.heading, ui.placeholder = "input", args[1].title, args[1].placeholder
+        ui.field = rex.tui.field({ text = args[1].value or "" })
+        return
+      elseif next_step.kind == "call" then
+        value, reason = rex.call(args[1], args[2])
+      elseif next_step.kind == "exec" then
+        local endpoint, context = connection(self)
+        if endpoint then
+          ui.view, ui.status = "waiting", "Running " .. args[1][2] .. "…"
+          self:redraw()
+          value, reason = exec(args[1], endpoint, args[3])
+          ui.status = nil
+        else
+          value, reason = nil, context
+        end
+      end
+    end
+  end
+
+  local function inspect(self)
+    local ui = self.cache
+    ui.view, ui.heading, ui.field, ui.offset = "inspect", "Sandbox access", nil, 0
+    local endpoint, reason = connection(self)
+    if not endpoint then
+      ui.sandbox, ui.status = nil, reason
+      return
+    end
+    ui.sandbox, ui.status =
+      exec({ launcher, "rex-preview", "--json", "--session=" .. self.options.session_id }, endpoint, 25)
+  end
+
+  local function visible_items(ui)
+    local query = ui.field and ui.field.text:lower() or ""
+    if query == "" then
+      return ui.items
+    end
+    local matches = {}
+    for _, item in ipairs(ui.items) do
+      if ((item.title .. " " .. (item.subtitle or "")):lower():find(query, 1, true)) or item.id == "__back" then
+        matches[#matches + 1] = item
+      end
+    end
+    return matches
+  end
+
+  local function wrap(text, wide, rows)
+    local line, columns = {}, 0
+    for character in clean(text):gmatch("[^\128-\191][\128-\191]*") do
+      local width = #character == 1 and 1 or 2
+      if columns > 0 and columns + width > wide then
+        rows[#rows + 1] = table.concat(line)
+        line, columns = {}, 0
+      end
+      line[#line + 1] = character
+      columns = columns + width
+    end
+    rows[#rows + 1] = table.concat(line)
+  end
+
+  local function draw(self, frame)
+    local ui = self.cache
+    local blank = string.rep(" ", frame.width)
+    for row = 1, frame.height do
+      frame:print(1, row, blank)
+    end
+    frame:print(1, 1, title("Agent Sandbox"))
+    frame:print(1, 2, muted(clean(ui.heading or "")))
+    local wide = math.max(1, frame.width)
+    local cursor = frame.height >= 8 and 4 or 3
+    if ui.field then
+      frame:field(ui.field, 1, cursor)
+      cursor = cursor + 1
+    end
+    local hint
+    if ui.view == "menu" then
+      local items = visible_items(ui)
+      local selected = items[ui.index]
+      local detail = {}
+      if selected then
+        for _, line in ipairs({ selected.subtitle or "", selected.detail or "" }) do
+          if line ~= "" then
+            wrap(line, wide, detail)
+          end
+        end
+      end
+      if ui.status then
+        wrap(ui.status, wide, detail)
+      end
+      local available = math.max(0, frame.height - cursor)
+      local menu_rows = math.min(#items, math.max(1, available - math.min(#detail, 5)))
+      local first = math.max(1, ui.index - menu_rows + 1)
+      for i = first, math.min(#items, first + menu_rows - 1) do
+        if cursor >= frame.height then
+          break
+        end
+        if i == ui.index then
+          frame:print(1, cursor, selected_row(blank))
+          frame:print(1, cursor, selected_row("› " .. clean(items[i].title)))
+        else
+          frame:print(1, cursor, "  " .. clean(items[i].title))
+        end
+        cursor = cursor + 1
+      end
+      for _, line in ipairs(detail) do
+        if cursor >= frame.height then
+          break
+        end
+        frame:print(1, cursor, muted(line))
+        cursor = cursor + 1
+      end
+      if ui.field then
+        hint = "Type to filter   ↑↓ Select   Enter Choose   Esc Cancel"
+      else
+        hint = ui.worker and "↑↓ Select   Enter Choose   Esc Cancel" or "↑↓ Select   Enter Open   Esc Close"
+      end
+    else
+      local rows = {}
+      if ui.status then
+        wrap(ui.status, wide, rows)
+      end
+      if ui.view == "input" and ui.placeholder then
+        wrap(ui.placeholder, wide, rows)
+      end
+      local sandbox = ui.sandbox
+      if ui.view == "inspect" and sandbox then
+        wrap(sandbox.name .. " · " .. sandbox.state, wide, rows)
+        wrap(sandbox.auto_remove and "Stopping deletes guest files" or "Stopping keeps guest files", wide, rows)
+        wrap("Login sharing: " .. sandbox.login, wide, rows)
+        wrap(#sandbox.mounts == 0 and "No configured mounts" or "Configured mounts", wide, rows)
+        for _, mount in ipairs(sandbox.mounts) do
+          wrap(mount.mode .. " " .. mount.target, wide, rows)
+          wrap("  From " .. mount.source, wide, rows)
+        end
+      end
+      local visible = math.max(0, frame.height - cursor)
+      ui.max_offset = math.max(0, #rows - visible)
+      ui.offset = math.min(ui.offset or 0, ui.max_offset)
+      for index = 1, math.min(visible, #rows - ui.offset) do
+        frame:print(1, cursor + index - 1, rows[ui.offset + index])
+      end
+      if ui.view == "inspect" then
+        hint = ui.max_offset > 0 and "↑↓ Scroll   r Refresh   Esc Back" or "r Refresh   Esc Back"
+      elseif ui.view == "input" then
+        hint = "Enter Confirm   Esc Cancel"
+      end
+    end
+    if hint and frame.height > 2 then
+      frame:print(1, frame.height, muted(hint))
+    end
+  end
+
+  local function open_screen(self, screen)
+    local ui = self.cache
+    if screen == "inspect" then
+      inspect(self)
+    elseif flows[screen] then
+      local endpoint, context = connection(self)
+      if endpoint then
+        ui.worker = coroutine.create(flows[screen])
+        advance(self, {
+          session_id = self.options.session_id,
+          block_id = self.options.origin,
+        }, context)
+      else
+        home(ui, context)
+      end
+    end
+  end
+
+  local function key(self, event)
+    local ui, k = self.cache, event.key
+    if ui.busy then
+      return
+    end
+    ui.busy = true
+    if ui.view == "inspect" then
+      if k == "esc" then
+        home(ui)
+      elseif k == "r" then
+        inspect(self)
+      elseif k == "up" or k == "down" then
+        ui.offset = math.max(0, math.min(ui.max_offset or 0, ui.offset + (k == "down" and 1 or -1)))
+      end
+    elseif k == "esc" and ui.worker then
+      advance(self, nil, "cancelled")
+    elseif k == "esc" and ui.view == "menu" then
+      rex.call("block.close", { session_id = self.options.session_id, block_id = self.id })
+      return true
+    elseif ui.view == "input" then
+      if k == "enter" then
+        advance(self, ui.field.text)
+      else
+        ui.field:key(event)
+      end
+    elseif ui.view == "menu" then
+      local items = visible_items(ui)
+      if k == "up" or k == "down" then
+        ui.index = math.max(1, math.min(#items, ui.index + (k == "down" and 1 or -1)))
+      elseif k == "enter" and items[ui.index] then
+        local choice = items[ui.index].id
+        if ui.worker then
+          advance(self, choice)
+        else
+          open_screen(self, choice)
+        end
+      elseif ui.field then
+        local previous = ui.field.text
+        ui.field:key(event)
+        if ui.field.text ~= previous then
+          ui.index = 1
+        end
+      end
+    end
+    ui.busy = false
+    self:redraw()
+    return true
+  end
+
+  rex.block_type({
+    name = flavor,
+    title = "Agent Sandbox",
+    options = { session_id = "string", origin = "string?" },
+    create = function(self)
+      home(self.cache)
+    end,
+    draw = draw,
+    key = key,
+    methods = {
+      open_screen = {
+        description = "Open an Agent Sandbox screen.",
+        args = { screen = "string" },
+        run = function(self, args)
+          if self.cache.busy or self.cache.worker then
+            error("Finish or cancel the current prompt first.", 0)
+          end
+          self.cache.busy = true
+          open_screen(self, args.screen)
+          self.cache.busy = false
+          self:redraw()
+          return {}
+        end,
+      },
+    },
+  })
+end

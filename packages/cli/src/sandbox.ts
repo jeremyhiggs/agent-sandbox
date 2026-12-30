@@ -49,6 +49,7 @@ import {
   createRexSession,
   deleteRexSession,
   listRexBlocks,
+  openRexControl,
   type RexSession,
   runInRex,
 } from "../../rex/session.ts";
@@ -64,7 +65,6 @@ import {
 import { importLoginFile, readLoginFile } from "./login.ts";
 import { CACHE_ROOT, ROOT } from "./paths.ts";
 import { registerIntegration } from "./register.ts";
-import { artifactReview, guestArtifacts } from "./rex-artifacts.ts";
 import {
   engineArgs,
   ensureRootlessPodman,
@@ -86,7 +86,6 @@ const REX_SESSION_LABEL = "dev.agent-container.rex-session";
 const REX_SERVER_LABEL = "dev.agent-container.rex-server";
 const REX_AUTO_REMOVE_LABEL = "dev.agent-container.rex-auto-remove";
 const REX_LOGIN_LABEL = "dev.agent-container.rex-login";
-const REX_ARTIFACTS_LABEL = "dev.agent-container.rex-artifacts";
 const CHECKOUT_LABEL = "dev.agent-container.checkout";
 const NESTED_LABEL = "dev.agent-container.nested-containers";
 const NESTED_HOME = "/var/lib/agent-sandbox/podman";
@@ -579,9 +578,6 @@ function rexPreview(args: string[]) {
     options: {
       json: { type: "boolean" },
       session: { type: "string" },
-      direction: { type: "string" },
-      file: { type: "string" },
-      approve: { type: "string" },
     },
   });
   const endpoint = process.env.REX_SERVER;
@@ -632,37 +628,13 @@ function rexPreview(args: string[]) {
         mode: options.split(",").includes("ro") ? "ro" : "rw",
       });
   }
-  const artifacts =
-    state === "running" &&
-    info.State?.Running === true &&
-    login === "Guest only" &&
-    labels[REX_ARTIFACTS_LABEL] === "true" &&
-    mounts.length === 0 &&
-    !info.Config?.Secrets?.length;
-  if (
-    values.direction === undefined &&
-    values.file === undefined &&
-    values.approve === undefined
-  )
-    return {
-      name,
-      state,
-      login,
-      mounts,
-      auto_remove: info.HostConfig?.AutoRemove === true,
-      artifacts,
-    };
-  if (!artifacts)
-    throw new Error(
-      "Artifact transfer requires a running, mount-free sandbox with guest-only login and a default image without nested containers",
-    );
-  return artifactReview(
-    info.Id,
-    values.direction ?? "",
-    values.file ?? "",
-    guestArtifacts(info.Id),
-    values.approve,
-  );
+  return {
+    name,
+    state,
+    login,
+    mounts,
+    auto_remove: info.HostConfig?.AutoRemove === true,
+  };
 }
 
 function prepareDirectories(id: string, nested: boolean, paths: string[] = []) {
@@ -913,8 +885,6 @@ export function createSandbox(options: Options): Sandbox {
         ...(agyAuth ? ["Copied Antigravity login"] : []),
         ...(fileAgent ? [`Imported ${fileAgent} login`] : []),
       ].join(", ") || "Guest only";
-    if (podman && !nested && options.image === undefined)
-      labels[REX_ARTIFACTS_LABEL] = "true";
     if (options.rm) labels[REX_AUTO_REMOVE_LABEL] = "true";
   } else if (!podman || options.herdr) {
     labels[CORE_LABEL] =
@@ -1635,6 +1605,27 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
   const input = process.argv.slice(2);
   let command = input[0]?.startsWith("-") ? "unknown" : (input[0] ?? "help");
   try {
+    if (command === "ui") {
+      const { values } = parseArgs({
+        args: input.slice(1),
+        options: {
+          session: { type: "string" },
+          block: { type: "string" },
+          json: { type: "boolean" },
+          help: { type: "boolean", short: "h" },
+        },
+      });
+      if (values.help) {
+        const text = "Usage: agent-sandbox ui [--session ID] [--block ID]";
+        if (values.json) jsonResult(command, { text });
+        else console.log(text);
+        return;
+      }
+      const opened = openRexControl(values.session, values.block);
+      if (values.json) jsonResult(command, opened);
+      else console.log(opened.block);
+      return;
+    }
     if (command === "rex-preview") {
       const result = rexPreview(input.slice(1));
       if (jsonRequested(input)) jsonResult(command, result);
@@ -1658,7 +1649,7 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
       }
       if (positionals.length !== 1)
         throw new Error("Use agent-sandbox register rex|herdr");
-      const result = registerIntegration(positionals[0]);
+      const result = await registerIntegration(positionals[0]);
       if (values.json) jsonResult(command, result);
       else console.log(result.message);
       return;
@@ -1719,7 +1710,8 @@ Commands:
   stop --name NAME                 Stop processes; keep files unless created with --rm
   delete --name NAME               Delete the sandbox and its guest files
   status                           List managed sandboxes
-  register rex|herdr               Register a command palette
+  register rex|herdr               Register a Rex or Herdr integration
+  ui [--session ID]                Open the Agent Sandbox block in Rex
   build                            Build an image
   scan                             Scan an image for vulnerabilities and secrets
 
@@ -1811,6 +1803,11 @@ Notes:
     }
     if (command === "status" || command === "palette-sandboxes") {
       const palette = command === "palette-sandboxes";
+      const rexPreview =
+        palette && options.rex && process.env.AGENT_SANDBOX_REX_PREVIEW === "1";
+      const rexHost = rexPreview ? process.env.REX_SERVER : undefined;
+      if (rexPreview && !rexHost?.startsWith("unix:///"))
+        throw new Error("Select a local Rex server");
       if (palette && !podman) ensureContainerService(executable("container"));
       const sandboxes: { name: string; state: string }[] = [];
       for (const { name: id, labels, state } of listGuests()) {
@@ -1820,6 +1817,7 @@ Notes:
           !(options.rex ? rexSession(labels) : labels[HERDR_LABEL] === "true")
         )
           continue;
+        if (rexHost && labels[REX_SERVER_LABEL] !== rexHost) continue;
         sandboxes.push({ name: id, state });
         if (!options.json) console.log(`${id}\t${state}`);
       }
