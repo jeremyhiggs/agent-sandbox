@@ -2,6 +2,14 @@
 
 We use [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Rex registration installs versioned Lua modules from the launcher. It
+  replaces older Agent Sandbox registrations and verifies the action and
+  block after a local config reload.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

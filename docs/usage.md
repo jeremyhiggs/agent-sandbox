@@ -109,59 +109,36 @@ See [Podman volume labeling](https://docs.podman.io/en/stable/markdown/podman-ru
 If you trust it, run `mise trust` and `mise install --locked` in the guest.
 Mise installs the pinned tools. They survive a sandbox restart.
 
+## Codex discovery
+
+The release includes a skill. Make it available to Codex under your user
+skills folder, then start a new Codex session and invoke `$agent-sandbox` to
+check discovery. Run the following once after the launcher is on `PATH`.
+
+```sh
+mkdir -p "$HOME/.agents/skills/agent-sandbox"
+(set -C; agent-sandbox --skill > "$HOME/.agents/skills/agent-sandbox/SKILL.md")
+```
+
+If the file exists, compare it with `agent-sandbox --skill` before updating it.
+See [how Codex discovers skills](https://developers.openai.com/codex/skills).
+
 ## Command palettes
 
-Install Agent Sandbox first. Then register the [Rex](#configure-rex) or [Herdr](#configure-herdr) palette.
-
-### Launch and choose a checkout
-
-Search the command palette for **Launch Agent Sandbox…**. In Rex, choose a
-program and then a launch action. Change the sandbox name or initial prompt as
-needed. **Back** returns to the previous palette.
-
-![Rex Shell launch options](images/rex-sandbox-shell.png)
-
-![Rex Codex launch options](images/rex-sandbox-codex.png)
-
-Rex uses the host login for agents by default. Select **Disable host login in
-agent** to sign in inside the sandbox. Claude Code and OpenCode require a
-login file before launching with host login. See [authentication](sharing.md).
+The Herdr palette uses the [registered Herdr integration](#configure-herdr).
+Search for **Launch Agent Sandbox…** to choose a program and checkout.
 
 ![Herdr launch form](images/herdr-sandbox-launch.png)
 
-- In Rex, select **Launch with current checkout** to share the active project
-  read/write, or **Choose another checkout…** to select a different project.
-  Herdr offers **Use current checkout** in its launch form.
-- Select **Enter checkout path…** in Rex or **Choose checkout folder…** in Herdr
-  when you know the folder you want to share.
-- Select **Load projects…** to search your home directory. Filter the list or
-  choose **Change search folder…**. Select **Refresh projects** to rescan.
-  Discovery also works without a focused pane, including in Rex on mobile.
-- Launch without a checkout to work in the guest's own filesystem.
+Choose **Use current checkout** to share the active Git checkout read/write.
+Use **Choose checkout folder…** to select a different checkout. You can load
+or refresh the project list, change its search folder, or launch with guest
+files only. The search skips hidden folders, submodules and dependency folders.
 
-The search finds linked worktrees and nested checkouts that stand alone. It skips broken repos, folders it cannot read, submodules, hidden folders, and common build and dependency folders. The default home search skips `Library`.
-
-![Herdr Git checkout picker with a filter and controls to change the search folder](images/herdr-project-picker.png)
-
-Shared checkouts are writable. Herdr offers **Use existing host login** as an option.
-Herdr shows **Launching…** while the first image builds.
-
-### Start or stop a sandbox
-
-Search for **Start Agent Sandbox…** to list stopped sandboxes or **Stop Agent
-Sandbox…** to list running sandboxes. Each integration shows the sandboxes it
-manages. Herdr also has **Manage sandboxes…** in the launch form. Stopping an
-`--rm` sandbox deletes it. See [lifecycle rules](#stop-restart-and-delete).
-
-### Configure Rex
-
-With Rex installed, register the palette:
-
-```sh
-mise x -- agent-sandbox register rex
-```
-
-The command checks the config. If Rex runs, it reloads Rex.
+Herdr offers **Use existing host login** as an option and shows **Launching…**
+while the first image builds. See [authentication and mount rules](sharing.md).
+For an existing sandbox, use **Manage sandboxes…** or the **Start Agent Sandbox…**
+and **Stop Agent Sandbox…** actions.
 
 ### Configure Herdr
 
@@ -291,37 +268,70 @@ results use the full block ID for `terminal` and `address`. Use `rex -S SERVER`
 to target the recorded server. For JSON output on `shell` and `start`, pass
 `--detach`; `run --rex --json` does not need it.
 
-#### Sandbox panel preview
+#### Agent Sandbox block
 
-Set `AGENT_SANDBOX_REX_PREVIEW=1` in the local Rex server's environment before
-it loads the Agent Sandbox palette. On Linux with rootless Podman, open the
-sandbox's session and choose **Inspect Agent Sandbox…**. The panel shows the
-mounts reported by Podman, the guest's lifecycle state, what happens on stop,
-and the login-sharing mode recorded at launch. Older sandboxes show **Unknown**
-for login sharing. Use the existing palette actions to launch, start, or stop
-sandboxes.
+The block needs Rex Server 1.1 (preview 4 or later). The server must listen
+only on Unix sockets. Register the block after you install or upgrade the
+launcher. This replaces the old palette forms.
 
-For artifact transfer, start a fresh sandbox with
-`agent-sandbox run --rex --name artifact-test --no-nested-containers`.
-Transfer requires a running sandbox with a default image, guest-only login,
-and no configured mounts. Create `~/agent-sandbox-artifacts` on the Rex host
-and `/tmp/agent-sandbox-artifacts` in the guest, each owned by its local user
-with mode `0700`.
+```sh
+mise x -- agent-sandbox register rex
+```
 
-Place one non-secret UTF-8 text file of at most 64 KiB in the sending folder.
-Use a name such as `report.txt`, with letters, digits, hyphens, or underscores
-before `.txt`. Inspect the contents on the sending side first. The panel
-checks file metadata and shows the source, destination, and size. Choose
-**Transfer** to confirm that you reviewed the file and that it contains no
-secrets. The file keeps its name at the destination. A changed source,
-an existing destination, or a link requires a new review with a safe file.
-The panel leaves exports in the host artifact folder.
+Registration writes two Lua modules beside the Rex config entry point. A
+0.4.0 install uses these files under `~/.config/rex/`.
 
-The preview uses [Rex palette prompts](https://www.superlogical.com/rex/docs/customize/custom-ui)
-and the launcher copies the file through Podman. Native Rex terminal drops
-and `rex cp` bypass that review, so the panel handles neither. Rex 1.0.1
-doesn't expose the file browser or block plugin API listed in the
-[Rex Server preview changelog](https://www.superlogical.com/rex/changelog?platform=server).
+```text
+init.lua
+agent_sandbox_0_4_0.lua
+agent_sandbox_control_0_4_0.lua
+```
+
+The launcher carries the Lua source. The installer adds this section to
+`init.lua` and replaces earlier Agent Sandbox registrations when it finds
+their managed markers.
+
+```lua
+-- agent-sandbox:start
+require("agent_sandbox_0_4_0").setup{}
+rex.plugin({ name = "agent-sandbox-control", module = "agent_sandbox_control_0_4_0" })
+-- agent-sandbox:end
+```
+
+Keep custom bindings outside the markers. Keep edits out of the generated
+modules. Register again after moving or upgrading the launcher. Registration
+replaces generated files when they change and leaves old versions available.
+A symlink to `init.lua` stays in place. Rex loads the modules from the
+directory that contains the symlink.
+
+The default registration reloads the local server and checks the action
+and block. If Rex is offline, it loads the files on its next start. To test
+an alternate `REX_CONFIG`, use a separate directory. Registration skips
+reload in this mode. Reload the server that reads the alternate config.
+
+Choose **Agent Sandbox…** from the Rex command palette to open the block
+over the current tab. From a Rex terminal on the host, run `agent-sandbox ui`
+to open it in a split instead. From another host shell, pass `--session`
+with the ID from `rex ls --json`.
+
+For a keyboard shortcut, bind the same action in Rex's `init.lua`. The
+optional `screen` opens `launch`, `start`, `stop`, or `inspect`. The block
+still handles launch choices and stop confirmation.
+
+```lua
+rex.bind("ctrl+shift+s", "open_agent_sandbox", { screen = "launch" })
+```
+
+Use the arrow keys and **Enter** to launch, start, stop, or inspect. **Esc**
+cancels the active prompt or closes the main menu. For a first launch, choose **Shell** and
+**Launch without checkout**. Pick a read/write checkout or enable host login
+only when the task needs it. Nested containers are off in the block unless
+you enable them. The first launch may need to build the image.
+
+To inspect a sandbox, open the block in its Rex session and choose
+**Inspect this sandbox**. On Linux, the block shows the mounts reported by
+Podman, the recorded login-sharing mode and whether stopping keeps guest files.
+Older sandboxes show **Unknown** for login sharing. Press **r** to refresh.
 
 ### Run a custom command
 

@@ -20,7 +20,7 @@ mise x -- agent-sandbox --version
 
 Activate Mise in your shell or add its shims to `PATH`.
 
-Run the command for each app you use to register its palette.
+Register the integration for the app you use.
 
 ```sh
 mise x -- agent-sandbox register rex
@@ -52,14 +52,13 @@ Use `--agent claude`, `--agent opencode` or `--agent agy` for other agents.
 Omit `--agent` to open Bash. If the image is missing, the first launch builds it.
 Each sandbox defaults to 4 CPUs and 4 GB RAM. Choose resources and mounts at creation.
 
-Open **Launch Agent Sandbox…** in Rex or Herdr. Choose an agent
-and decide whether to share a checkout. Rex uses your host login by default.
-Select **Disable host login in agent** to sign in inside the sandbox.
+In Rex Server 1.1, choose **Agent Sandbox…** or run `agent-sandbox ui` from a
+host terminal. The block handles launch, start, stop and sandbox inspection.
+New sandboxes use guest-only login and leave nested containers off.
+[Rex block setup](docs/usage.md#rex-supervision) · [Record the block](docs/verification.md#capture-the-rex-block)
 
-Use **Start Agent Sandbox…** and **Stop Agent Sandbox…** for existing sandboxes.
-From the CLI, choose one integration with `--rex` or `--herdr`.
-See the [palette guide](docs/usage.md#command-palettes) or watch a Rex launch
-with [Shell](docs/images/rex-sandbox-demo.mp4) or [Codex](docs/images/rex-sandbox-codex.mp4).
+In Herdr, open **Launch Agent Sandbox…**. From the CLI, select the integration
+with `--rex` or `--herdr`. [Herdr palette guide](docs/usage.md#command-palettes)
 
 ## Choose what to share
 
@@ -102,5 +101,6 @@ and `start` opens a new process. `delete` removes guest files and session state.
 - [Tools in the base image and how to add more](docs/base-image.md)
 - [Tests and releases](docs/verification.md) and [locks](docs/reproducibility.md)
 
-Run `agent-sandbox --help` for options. Use `agent-sandbox --skill` for agents.
+Run `agent-sandbox --help` for options. Install the [Codex skill](docs/usage.md#codex-discovery)
+so Codex can discover the sandbox workflow in a new session.
 If you work on this repo, follow [AGENTS.md](AGENTS.md).

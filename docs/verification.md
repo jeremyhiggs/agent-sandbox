@@ -96,6 +96,39 @@ If your shell runner asks for approval, scope it to the absolute path of
 these commands. It reuses its local image store and scan cache under
 `.artifacts/podman-security/`. Find the reports under `.artifacts/`.
 
+After building the base image, run `scripts/podman-security.sh rex` to
+verify block launch, inspection, stop confirmation, restart and focus.
+Both the smoke test and capture use the same approval path.
+
+### Capture the Rex block
+
+On Linux use the base image in the private Podman store. On Apple silicon
+Macs use the base image in Apple Container. Use Rex Server 1.1 (preview 4 or
+later) and Google Chrome on the host. For another Chrome binary, set
+`REX_CAPTURE_CHROME` to its path.
+
+```sh
+# Linux
+scripts/podman-security.sh rex-capture
+
+# Apple silicon Mac
+mise run capture:rex
+```
+
+Each command starts a separate Rex server and runs the workflow at desktop
+and iPhone viewport sizes. It saves PNGs and WebM recordings under
+`.artifacts/rex-control-capture-*/`. Chrome renders the live block output
+and checks that each video plays at the requested size. The capture shows
+the block in a browser viewport. It needs no screen recording permissions.
+The mount inspector runs on Linux. Both paths exercise launch, stop,
+restart, and focus after closing the block.
+
+Run `mise run test:register:rex` with Rex Server 1.1 (preview 4 or later) to
+check real registration and reload on a disposable server. It checks the
+action and block plugin and confirms that a session survives reload.
+Run `mise run test:package` to check that the native archive can install the
+Lua modules from its executable.
+
 ### Images and reproducibility
 
 Context checks allow declared inputs and exclude private files, worker reports and installed tools. Package checks compare the APK list with the lock for that platform.
@@ -187,40 +220,6 @@ Use `mise run screenshots:herdr -- --auth-only` to capture the Antigravity
 login option and the Claude Code login-file input without creating a sandbox
 or building the base image.
 
-For Rex:
-
-1. Use a clean macOS test login with one Rex window on a dedicated local server.
-2. Install the [Agent Sandbox palette](usage.md#configure-rex) from the checkout under test. Enable Rex Remote Control.
-3. Set `REX_SERVER` to the test server's Unix socket endpoint.
-4. Grant Screen Recording and Accessibility to the test terminal.
-5. Get the desktop client ID from `rex client ls`, then run:
-
-```sh
-mise run screenshots:rex -- --client CLIENT_ID
-```
-
-Bring the Rex test window to the front during Swift compilation and leave it
-there. Hide the Rex sidebar so the fixture sandbox name appears only once in
-the picker. If more than one Rex window is open, pass `--window WINDOW_ID`;
-the command lists available IDs when it cannot select a unique window. It
-captures the selected window and its popovers under
-`.artifacts/screenshots/rex/`. Use English in both apps for the named UI
-checkpoints.
-
-This task uses the palette on the test server and deletes its own sandbox.
-If the task stops before cleanup, delete the demo sandbox by name with
-`agent-sandbox delete --name NAME`.
-
-To record the Rex launch demos, build the base and Codex images. Install the signed Peekaboo
-Bridge and grant it capture permissions. Grant Screen Recording to the terminal.
-Run `mise run demo:rex` for Shell and `mise run demo:rex -- --variant codex`
-for Codex. Hide personal windows and notifications. This task records the screen
-region around the demo window, including any overlapping windows. It uses a
-separate Rex app, server and sample checkout. The Codex demo disables host login
-before launch. The task saves the video and screenshot in a private temporary
-folder and deletes its sandbox. Review the full video and screenshot before
-copying them to `docs/images/`.
-
 ## Codex lifecycle
 
 `mise run test:codex:live` uses real subscription requests and is opt-in, outside
@@ -301,7 +300,7 @@ Mise version against OSV. Use Mise 2026.11.12 or later. The report in
 `.artifacts/mise-audit.json` includes lower and unrated findings and tools
 Mise could not look up. Trivy also scans the installed gh and apko binaries
 for Go dependencies on the current host. It records all severities in
-`.artifacts/vulnerabilities-host-*.json`. See [known dependency issues](reproducibility.md#known-dependency-issues).
+`.artifacts/vulnerabilities-host-*.json`.
 Use an isolated Trivy cache if another scan holds its lock; do not disable scans.
 
 ## CI coverage

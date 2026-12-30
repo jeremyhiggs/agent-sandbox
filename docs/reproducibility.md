@@ -140,11 +140,6 @@ even if there is no fix. Image scans also block High and Critical secret
 findings. CI saves SBOMs and full reports, including suppressed and lower
 severity findings. See [where to find them](verification.md#reports-and-scan-coverage).
 
-### Known dependency issues
-
-- The host tool audit reports the macOS FFmpeg pin as unchecked because OSV
-  lacks coverage for its Conda package.
-
 Hashes show that files match their pins. They do not prove that files lack flaws. Trivy does not cover every native download or Chrome fix. The Chrome audit reads Google's Linux desktop stable release notes. It fails on newer fixes at Medium or higher. It cannot match fixes with no public severity rating.
 
 ## Limits
