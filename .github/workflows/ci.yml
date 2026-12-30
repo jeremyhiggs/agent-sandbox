@@ -38,8 +38,6 @@ jobs:
         env:
           IMAGE_VERSION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: mise run check:source
-      - name: Verify Docker build context
-        run: mise run check:image:context:ci
       - name: Detect a version bump
         id: release
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -101,28 +99,44 @@ jobs:
           persist-credentials: false
       - name: Install checksum-verified tools
         run: bash scripts/ci-setup.sh
-      - name: Build Linux image
-        id: build
-        run: mise run build:ci
-      - name: Check browser and agent separation in every image
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: mise run check:image:runtime:ci
-      - name: Scan OS and language dependencies
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: mise run scan:ci
+      - name: Verify Docker context, runtime, and image security
+        run: mise run check:image docker
       - name: Preserve complete vulnerability report
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: vulnerabilities-${{ matrix.runner }}
           path: |
-            .artifacts/vulnerabilities-*.json
+            .artifacts/vulnerabilities-docker-*.json
             .artifacts/apko/sbom/**
           include-hidden-files: true
           if-no-files-found: ignore
 
+  approve-verification:
+    if: github.event_name == 'pull_request'
+    needs: [check, audit, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: pre-merge-verification
+    permissions:
+      actions: read
+    steps:
+      - name: Verify approval for this run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --retry 3 --max-time 20 -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e 'if type == "array" and any(.[]; .state == "approved" and any(.environments[]?; .name == "pre-merge-verification")) then true else error("Missing pre-merge-verification approval for this run") end'
+
   package:
-    if: github.event_name != 'schedule'
+    needs: [check, audit, image, approve-verification]
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.audit.result == 'success' && needs.image.result == 'success' &&
+      ((github.event_name == 'pull_request' && needs.approve-verification.result == 'success') ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.check.outputs.release_tag != ''))
     strategy: &native-packages
       fail-fast: false
       matrix:
@@ -157,6 +171,7 @@ jobs:
 
   smoke-package:
     needs: package
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     strategy: *native-packages
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -177,9 +192,25 @@ jobs:
       - name: Verify the downloaded archive
         run: mise run test:release-binary
 
+  pr-readiness:
+    name: ${{ github.event_name == 'pull_request' && 'merge-readiness' || 'merge-readiness (PR only)' }}
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: [check, audit, image, approve-verification, package, smoke-package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every verification job to succeed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'type == "array" and length == 6 and all(. == "success")' <<< "$RESULTS"
+
   release:
     needs: [check, audit, image, package, smoke-package]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.check.outputs.release_tag != ''
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.check.result == 'success' && needs.check.outputs.release_tag != '' && needs.audit.result == 'success' &&
+      needs.image.result == 'success' && needs.package.result == 'success' && needs.smoke-package.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

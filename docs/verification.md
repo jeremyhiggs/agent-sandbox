@@ -65,7 +65,8 @@ Each runtime has its own image store. Use the same runtime to build,
 test and scan all five profiles. Report the architecture you tested.
 
 - **Linux x86_64 with rootless Podman.** Run `mise run build`, then
-  `mise run check:image:runtime` and `mise run scan`.
+  `mise run check:image:runtime` and `mise run scan`, or use the
+  [isolated Podman script](#isolated-podman-checks).
 - **Apple silicon with Apple Container.** Run `mise run check:image`.
 - **Docker.** Run `mise run check:image docker` to match CI.
   Use `mise run check:image:runtime:ci` to check existing Docker images.
@@ -82,6 +83,18 @@ archive and checks its files and SHA-256 hash. It runs the Node SEA outside
 the repo with no Node on `PATH`. On macOS it also checks the ad hoc signature.
 Run `mise run test:package:live` to build the image and test the packaged CLI
 with the local engine.
+
+### Isolated Podman checks
+
+On Linux, run `scripts/podman-security.sh check` to build, test and scan
+all five profiles with rootless Podman. It scans the images even if a
+runtime check fails. Use `build`, `runtime` or `scan` to run one stage.
+Use `audit` for the dependency, host tool, repository and Chrome audits.
+
+If your shell runner asks for approval, scope it to the absolute path of
+`scripts/podman-security.sh` in this worktree. The script accepts only
+these commands. It reuses its local image store and scan cache under
+`.artifacts/podman-security/`. Find the reports under `.artifacts/`.
 
 ### Images and reproducibility
 
@@ -293,29 +306,60 @@ Use an isolated Trivy cache if another scan holds its lock; do not disable scans
 
 ## CI coverage
 
-CI runs source and context checks, plus pnpm, OSV, Trivy and Chrome audits.
-The source job runs `mise run check:source`. The browser audit job checks
-the Chrome feed on every run, including the daily schedule.
-Native Linux amd64 and arm64 runners build, run and scan every profile in Docker.
-CI uploads vulnerability reports and OS SBOMs.
+Source and lock checks, release planning, and the dependency, tool and Chrome
+audits run automatically on pull requests. Linux x86_64 and Linux arm64 both
+check the Docker build context and build, run and scan every image profile.
+CI uploads vulnerability reports and OS SBOMs. If a runtime check fails, CI
+still scans the image and marks the job as failed.
 
-On macOS arm64 and Linux x86_64, CI runs `mise run test:package` and uploads
-the archive and manifest. A fresh runner on each platform downloads its
-artifact by ID. It runs `mise run test:release-binary` without a rebuild.
+### Pre-merge verification
+
+1. After automatic checks pass, open the latest **CI** run for the PR. The
+   run needs one environment approval even if the version stays the same.
+2. Review the commit and any workflow changes. Select **Review deployments**,
+   select **pre-merge-verification**, then choose **Approve and deploy**.
+   GitHub records the approval for this run.
+3. Fresh runners build and check both native CLI archives with
+   `mise run test:package`. A separate runner on each platform downloads its
+   archive and manifest by artifact ID and runs `mise run test:release-binary`
+   without a rebuild.
+4. Wait for `merge-readiness` to pass. It requires successful source and
+   release checks, audits, both image checks, approval, packaging, and
+   native verification. A new push cancels the previous PR run and needs
+   a fresh approval. Update the branch when `main` advances.
+
+| Coverage            | Linux x86_64   | Linux arm64        | macOS arm64 |
+| ------------------- | -------------- | ------------------ | ----------- |
+| Docker image checks | `ubuntu-24.04` | `ubuntu-24.04-arm` |             |
+| Native CLI package  | `ubuntu-24.04` |                    | `macos-15`  |
 
 Linux tests the packaged CLI with rootless Podman.
 [GitHub-hosted Macs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 verify the signature and run the native CLI. They cannot run nested VMs,
 so test Apple Container on a local Mac before publication.
 
-CI runs image checks and scans after a successful build. If a runtime
-check fails, CI still scans the image and marks the job as failed.
-
-Full CI runs on pull requests, pushes to `main` and manual requests.
-A new run for a pull request cancels the previous run for that PR.
-To test a branch before opening a PR, start CI manually.
+If a native runner never starts, check the job annotations and
+retry the failed job on the latest PR run.
+Use **Run workflow** to test packages before opening a PR. Only a PR run
+reports the `merge-readiness` check used for merging.
 
 At **00:00 UTC** each day, CI audits tools and scans all images. Turn on Dependabot alerts, not update PRs.
+
+#### Repository settings
+
+Ask the maintainer before setting up `pre-merge-verification` in
+**Settings → Environments**. Add the maintainer as a required reviewer and allow
+self-review. Turn off admin bypass and leave secrets out of this environment.
+If you set branch rules, allow PR merge refs.
+
+The approval job checks the review log for this run. If the log has no
+approval for this environment, the job fails.
+
+Once the workflow is on `main`, verify that the latest run of every open PR
+targeting `main` reports `merge-readiness`. Then, with maintainer approval,
+require that check from GitHub Actions in an active ruleset for `main`. Require
+branches to be up to date and leave the bypass list empty. Keep any existing
+PR rules. Wait to enable the rule if an open PR lacks the check.
 
 ## Releases
 
@@ -334,6 +378,10 @@ need no release notes.
 CI uses Git and version sort to compare the version with the event’s base SHA.
 Only a push to `main` with a higher version can trigger a release.
 Changelog Reader checks the notes.
+
+An unchanged version on `main` skips package builds and publication. A version
+bump builds and verifies both archives on fresh runners from the merged commit.
+The release job uses only the archive artifacts from that run.
 
 Once source checks, audits, image checks and both native test suites pass,
 CI downloads the tested artifacts by ID. It checks each archive and combines
