@@ -76,7 +76,7 @@ return function(launcher, rex_cli)
     end
   end
 
-  local function register(name, title, description, action)
+  local function register(name, title, description, action, local_only)
     rex.action({
       name = "agent_sandbox_" .. name,
       title = title .. " Agent Sandbox…",
@@ -84,6 +84,9 @@ return function(launcher, rex_cli)
       description = description,
       keywords = "container guest codex claude opencode",
       run = function(ctx)
+        if local_only and (ctx.server or not ctx.client_id or (ctx.origin ~= "palette" and ctx.origin ~= "key")) then
+          error("Open the sandbox panel from a local Rex session.", 0)
+        end
         local env = {
           PATH = (os.getenv("PATH") or "/usr/bin:/bin")
             .. ":/opt/homebrew/bin:/usr/local/bin:"
@@ -453,4 +456,73 @@ return function(launcher, rex_cli)
   end
   lifecycle("start", "Start", "stopped")
   lifecycle("stop", "Stop", "running")
+
+  if
+    os.getenv("AGENT_SANDBOX_REX_PREVIEW") == "1"
+    and type(rex.ui) == "table"
+    and type(rex.ui.pick) == "function"
+    and type(rex.ui.input) == "function"
+  then
+    register("inspect", "Inspect", "Review the current sandbox and its artifacts.", function(ctx, _server, env)
+      if not ctx.session_id then
+        error("Select a local Rex sandbox session.", 0)
+      end
+      env.AGENT_SANDBOX_REX_PREVIEW = "1"
+      local argv = { launcher, "rex-preview", "--json", "--session=" .. ctx.session_id }
+      local sandbox = request(argv, env, 25)
+      local rows = {
+        {
+          id = "state",
+          title = "Lifecycle: " .. sandbox.state,
+          subtitle = sandbox.auto_remove and "Stopping deletes guest files" or "Stopping keeps guest files",
+        },
+        { id = "login", title = "Login sharing: " .. sandbox.login },
+      }
+      for index, mount in ipairs(sandbox.mounts) do
+        if index > 1994 then
+          rows[#rows + 1] = { id = "more", title = "Additional mounts omitted" }
+          break
+        end
+        rows[#rows + 1] = { id = "mount" .. index, title = mount.mode .. " " .. mount.target, subtitle = mount.source }
+      end
+      if #sandbox.mounts == 0 then
+        rows[#rows + 1] = { id = "mounts", title = "No configured mounts" }
+      end
+      if sandbox.artifacts then
+        rows[#rows + 1] = { id = "import", title = "Review artifact import…" }
+        rows[#rows + 1] = { id = "export", title = "Review artifact export…" }
+      else
+        rows[#rows + 1] = { id = "unavailable", title = "Artifact transfer unavailable" }
+      end
+      local direction = pick(sandbox.name, rows, "Close")
+      if direction ~= "import" and direction ~= "export" then
+        return
+      end
+      local file = answer(rex.ui.input({
+        title = "Non-secret text artifact",
+        placeholder = "report.txt",
+        confirm = "Review paths",
+      }))
+      if not file then
+        return
+      end
+      argv[#argv + 1] = "--direction=" .. direction
+      argv[#argv + 1] = "--file=" .. file
+      local review = request(argv, env, 25)
+      local consent = pick("Confirm artifact " .. direction, {
+        { id = "source", title = "From", subtitle = review.source },
+        { id = "destination", title = "To", subtitle = review.destination },
+        {
+          id = "approve",
+          title = "Transfer " .. review.bytes .. " bytes",
+          subtitle = "I reviewed this file and it contains no secrets",
+        },
+      }, "Cancel")
+      if consent == "approve" then
+        argv[#argv + 1] = "--approve=" .. review.review_id
+        request(argv, env, 45)
+        pick("Artifact transferred", { { id = "done", title = "Done", subtitle = review.destination } })
+      end
+    end, true)
+  end
 end

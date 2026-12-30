@@ -64,6 +64,7 @@ import {
 import { importLoginFile, readLoginFile } from "./login.ts";
 import { CACHE_ROOT, ROOT } from "./paths.ts";
 import { registerIntegration } from "./register.ts";
+import { artifactReview, guestArtifacts } from "./rex-artifacts.ts";
 import {
   engineArgs,
   ensureRootlessPodman,
@@ -84,6 +85,8 @@ const LEGACY_LABEL = "dev.codex-sandbox.managed";
 const REX_SESSION_LABEL = "dev.agent-container.rex-session";
 const REX_SERVER_LABEL = "dev.agent-container.rex-server";
 const REX_AUTO_REMOVE_LABEL = "dev.agent-container.rex-auto-remove";
+const REX_LOGIN_LABEL = "dev.agent-container.rex-login";
+const REX_ARTIFACTS_LABEL = "dev.agent-container.rex-artifacts";
 const CHECKOUT_LABEL = "dev.agent-container.checkout";
 const NESTED_LABEL = "dev.agent-container.nested-containers";
 const NESTED_HOME = "/var/lib/agent-sandbox/podman";
@@ -542,7 +545,7 @@ export function* listGuests(): Generator<{
   }
 }
 
-function inspectSandbox(name: string): Sandbox & { autoRemove: boolean } {
+function inspectGuest(name: string) {
   requireName(name);
   const [info] = JSON.parse(
     podman ? guest("container", "inspect", name) : guest("inspect", name),
@@ -553,12 +556,113 @@ function inspectSandbox(name: string): Sandbox & { autoRemove: boolean } {
     (podman && (info.Name !== name || !/^[a-f0-9]{64}$/.test(info.Id)))
   )
     throw new Error(`Guest is not owned by this launcher: ${name}`);
+  return { info, labels };
+}
+
+function inspectSandbox(name: string): Sandbox & { autoRemove: boolean } {
+  const { info, labels } = inspectGuest(name);
   // Use the ID in case a new guest takes this name.
   return {
     id: podman ? info.Id : name,
     labels,
     autoRemove: podman && info.HostConfig?.AutoRemove === true,
   };
+}
+
+function rexPreview(args: string[]) {
+  if (process.env.AGENT_SANDBOX_REX_PREVIEW !== "1" || !podman)
+    throw new Error(
+      "Rex sandbox preview requires opt-in and local rootless Podman",
+    );
+  const { values } = parseArgs({
+    args,
+    options: {
+      json: { type: "boolean" },
+      session: { type: "string" },
+      direction: { type: "string" },
+      file: { type: "string" },
+      approve: { type: "string" },
+    },
+  });
+  const endpoint = process.env.REX_SERVER;
+  const session = values.session;
+  if (
+    !endpoint?.startsWith("unix:///") ||
+    !session ||
+    !/^session:[0-9a-f-]{36}$/.test(session)
+  )
+    throw new Error("Select a local Rex sandbox session");
+  const matches = (labels: Labels) =>
+    isManaged(labels) &&
+    labels[REX_SERVER_LABEL] === endpoint &&
+    labels[REX_SESSION_LABEL] === session;
+  ensureRootlessPodman();
+  const entries = [...listGuests()].filter(({ labels }) => matches(labels));
+  if (entries.length !== 1)
+    throw new Error(
+      "The current Rex session must belong to one managed sandbox",
+    );
+  const { name } = entries[0];
+  const { info, labels } = inspectGuest(name);
+  if (!matches(labels))
+    throw new Error("The sandbox changed. Open its panel again.");
+
+  const state =
+    info.State?.Status === "exited" ? "stopped" : info.State?.Status;
+  const login = labels[REX_LOGIN_LABEL] ?? "Unknown (older sandbox)";
+  const reported: { Source: string; Destination: string; RW: boolean }[] =
+    info.Mounts;
+  if (!Array.isArray(reported) || typeof state !== "string")
+    throw new Error("Podman returned incomplete sandbox details");
+  const mounts = reported.map(({ Source, Destination, RW }) => {
+    if (
+      typeof Source !== "string" ||
+      typeof Destination !== "string" ||
+      typeof RW !== "boolean"
+    )
+      throw new Error("Podman returned incomplete mount details");
+    return { source: Source, target: Destination, mode: RW ? "rw" : "ro" };
+  });
+  const tmpfs: Record<string, string> = info.HostConfig?.Tmpfs ?? {};
+  for (const [target, options] of Object.entries(tmpfs)) {
+    if (!mounts.some((mount) => mount.target === target))
+      mounts.push({
+        source: "tmpfs",
+        target,
+        mode: options.split(",").includes("ro") ? "ro" : "rw",
+      });
+  }
+  const artifacts =
+    state === "running" &&
+    info.State?.Running === true &&
+    login === "Guest only" &&
+    labels[REX_ARTIFACTS_LABEL] === "true" &&
+    mounts.length === 0 &&
+    !info.Config?.Secrets?.length;
+  if (
+    values.direction === undefined &&
+    values.file === undefined &&
+    values.approve === undefined
+  )
+    return {
+      name,
+      state,
+      login,
+      mounts,
+      auto_remove: info.HostConfig?.AutoRemove === true,
+      artifacts,
+    };
+  if (!artifacts)
+    throw new Error(
+      "Artifact transfer requires a running, mount-free sandbox with guest-only login and a default image without nested containers",
+    );
+  return artifactReview(
+    info.Id,
+    values.direction ?? "",
+    values.file ?? "",
+    guestArtifacts(info.Id),
+    values.approve,
+  );
 }
 
 function prepareDirectories(id: string, nested: boolean, paths: string[] = []) {
@@ -803,6 +907,14 @@ export function createSandbox(options: Options): Sandbox {
   if (rex) {
     labels[REX_SESSION_LABEL] = rex.rex_session;
     labels[REX_SERVER_LABEL] = rex.rex_server;
+    labels[REX_LOGIN_LABEL] =
+      [
+        ...(sharedCodex ? ["Host Codex login (read-only mount)"] : []),
+        ...(agyAuth ? ["Copied Antigravity login"] : []),
+        ...(fileAgent ? [`Imported ${fileAgent} login`] : []),
+      ].join(", ") || "Guest only";
+    if (podman && !nested && options.image === undefined)
+      labels[REX_ARTIFACTS_LABEL] = "true";
     if (options.rm) labels[REX_AUTO_REMOVE_LABEL] = "true";
   } else if (!podman || options.herdr) {
     labels[CORE_LABEL] =
@@ -1523,6 +1635,12 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
   const input = process.argv.slice(2);
   let command = input[0]?.startsWith("-") ? "unknown" : (input[0] ?? "help");
   try {
+    if (command === "rex-preview") {
+      const result = rexPreview(input.slice(1));
+      if (jsonRequested(input)) jsonResult(command, result);
+      else console.log(JSON.stringify(result));
+      return;
+    }
     if (command === "register") {
       const { values, positionals } = parseArgs({
         args: input.slice(1),

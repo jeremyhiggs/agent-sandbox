@@ -57,7 +57,7 @@ rex = {
         return { ok = true, stdout = { endpoint = local_endpoint } }
       end
       assert(opts.env.REX_SERVER == local_endpoint)
-      calls[#calls + 1] = argv
+      calls[#calls + 1] = { unpack(argv) }
       if argv[2] == "palette-context" then
         local checkout = option(argv, "--mount-git=")
         return reply({
@@ -86,6 +86,21 @@ rex = {
         })
       elseif argv[2] == "palette-sandboxes" then
         return reply({ sandboxes = { { name = "back", state = "running" }, { name = "stopped", state = "stopped" } } })
+      elseif argv[2] == "rex-preview" then
+        assert(opts.env.AGENT_SANDBOX_REX_PREVIEW == "1" and option(argv, "--session=") == client.session_id)
+        if option(argv, "--approve=") then
+          assert(option(argv, "--approve=") == "review-id")
+          return reply({ transferred = true })
+        elseif option(argv, "--direction=") then
+          assert(option(argv, "--direction=") == "import" and option(argv, "--file=") == "fixture.txt")
+          return reply({
+            source = "Host fixture.txt",
+            destination = "Guest fixture.txt",
+            bytes = 8,
+            review_id = "review-id",
+          })
+        end
+        return reply({ name = "fixture", state = "running", login = "Guest only", mounts = {}, artifacts = true })
       elseif argv[2] == "run" or argv[2] == "start" or argv[2] == "stop" then
         return reply({ rex_session = "new-session" })
       end
@@ -127,7 +142,23 @@ rex = {
   },
 }
 
-dofile(palette)("/fixture/agent-sandbox", "/fixture/rex")
+local function load_palette(preview)
+  local loader = assert(loadfile(palette))
+  local env = {
+    os = {
+      getenv = function(name)
+        if name == "AGENT_SANDBOX_REX_PREVIEW" then
+          return preview
+        end
+        return os.getenv(name)
+      end,
+    },
+  }
+  setfenv(loader, setmetatable(env, { __index = _G }))
+  loader()("/fixture/agent-sandbox", "/fixture/rex")
+end
+load_palette()
+assert(actions.agent_sandbox_inspect == nil)
 local function invoke(verb, prompts, context)
   steps, calls, queued = prompts, {}, {}
   local result = actions["agent_sandbox_" .. verb](context or client)
@@ -414,4 +445,35 @@ invoke("stop", {
 assert(#mutations() == 0 and #queued == 1 and queued[1] == "client.palette.toggle")
 invoke("start", { pick("Start Agent Sandbox", back, palette_title) })
 assert(#mutations() == 0 and #queued == 1 and queued[1] == "client.palette.toggle")
+
+local ui_input = rex.ui.input
+rex.ui.input = nil
+load_palette("1")
+assert(actions.agent_sandbox_inspect == nil and actions.agent_sandbox_launch ~= nil)
+rex.ui.input = ui_input
+load_palette("1")
+for _, consent in ipairs({ back, "approve" }) do
+  local prompts = {
+    state_step("fixture", "import", function(items)
+      check(items, "state", "title", "Lifecycle: running")
+      check(items, "login", "title", "Login sharing: Guest only")
+    end),
+    input("Non-secret text artifact", "fixture.txt"),
+    state_step("Confirm artifact import", consent, function(items)
+      assert(items[1].title == "Cancel")
+      check(items, "source", "subtitle", "Host fixture.txt")
+      check(items, "destination", "subtitle", "Guest fixture.txt")
+    end),
+  }
+  if consent == "approve" then
+    prompts[#prompts + 1] = pick("Artifact transferred", "done")
+  end
+  invoke("inspect", prompts)
+  assert(option(calls[2], "--approve=") == nil)
+  if consent == back then
+    assert(#calls == 2)
+  else
+    assert(#calls == 3 and option(calls[3], "--approve=") == "review-id")
+  end
+end
 print("Rex palette Back, refresh scopes, retained values and lifecycle boundaries passed")

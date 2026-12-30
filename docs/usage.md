@@ -75,7 +75,10 @@ steps for your host. Use `mise run test:package` to check the archive.
 Install Git, Mise 2026.11.12 or later, and Podman on the host.
 Use a regular account with subordinate UID and GID ranges in `/etc/subuid`
 and `/etc/subgid`. The host needs rootless networking and cgroup v2
-resource controls. For nested containers, allow access to `/dev/net/tun` and allocate at least 65,536 subordinate IDs of each kind. Check that your SELinux policy allows access to the device. If you cannot meet these requirements, use `--no-nested-containers`.
+resource controls. Nested containers need access to `/dev/net/tun` and at least
+65,536 subordinate IDs of each kind. Check that your SELinux policy allows
+access to the device. If you cannot meet these requirements, use
+`--no-nested-containers`.
 
 Check that Podman runs as your user.
 
@@ -287,6 +290,38 @@ sandbox created with `--rm`.
 results use the full block ID for `terminal` and `address`. Use `rex -S SERVER`
 to target the recorded server. For JSON output on `shell` and `start`, pass
 `--detach`; `run --rex --json` does not need it.
+
+#### Sandbox panel preview
+
+Set `AGENT_SANDBOX_REX_PREVIEW=1` in the local Rex server's environment before
+it loads the Agent Sandbox palette. On Linux with rootless Podman, open the
+sandbox's session and choose **Inspect Agent Sandbox…**. The panel shows the
+mounts reported by Podman, the guest's lifecycle state, what happens on stop,
+and the login-sharing mode recorded at launch. Older sandboxes show **Unknown**
+for login sharing. Use the existing palette actions to launch, start, or stop
+sandboxes.
+
+For artifact transfer, start a fresh sandbox with
+`agent-sandbox run --rex --name artifact-test --no-nested-containers`.
+Transfer requires a running sandbox with a default image, guest-only login,
+and no configured mounts. Create `~/agent-sandbox-artifacts` on the Rex host
+and `/tmp/agent-sandbox-artifacts` in the guest, each owned by its local user
+with mode `0700`.
+
+Place one non-secret UTF-8 text file of at most 64 KiB in the sending folder.
+Use a name such as `report.txt`, with letters, digits, hyphens, or underscores
+before `.txt`. Inspect the contents on the sending side first. The panel
+checks file metadata and shows the source, destination, and size. Choose
+**Transfer** to confirm that you reviewed the file and that it contains no
+secrets. The file keeps its name at the destination. A changed source,
+an existing destination, or a link requires a new review with a safe file.
+The panel leaves exports in the host artifact folder.
+
+The preview uses [Rex palette prompts](https://www.superlogical.com/rex/docs/customize/custom-ui)
+and the launcher copies the file through Podman. Native Rex terminal drops
+and `rex cp` bypass that review, so the panel handles neither. Rex 1.0.1
+doesn't expose the file browser or block plugin API listed in the
+[Rex Server preview changelog](https://www.superlogical.com/rex/changelog?platform=server).
 
 ### Run a custom command
 
