@@ -164,7 +164,7 @@ try {
   git("worktree", "add", "-qb", "smoke-linked", checkout);
   writeFileSync(
     join(checkout, "mise.toml"),
-    '[tools]\njq = "1.8.2"\npnpm = "12.25.1"\n\n[tool_config]\nlocked = true\n',
+    '[tools]\njq = "1.8.2"\npnpm = "12.31.0"\n\n[tool_config]\nlocked = true\n',
   );
   const toolLocks = readFileSync(join(ROOT, "mise.lock"), "utf8")
     .split(/(?=^\[\[tools\.)/m)
@@ -230,7 +230,7 @@ git commit -qm "Write from guest"`,
   esac
 done
 test "$(mise exec -- jq --version)" = jq-1.8.2
-test "$(mise exec -- pnpm --version)" = 12.25.1`;
+test "$(mise exec -- pnpm --version)" = 12.31.0`;
   guest("mise trust ./mise.toml && mise install --locked");
   guest(verifyTools);
   assert.equal(git("show", "smoke-linked:owned"), "guest");
