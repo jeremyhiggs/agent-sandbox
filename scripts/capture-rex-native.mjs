@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   copyFileSync,
   existsSync,
@@ -7,12 +8,11 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { setTimeout as delay } from "node:timers/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   checkEncoder,
   ffmpeg,
@@ -20,6 +20,7 @@ import {
   verifyMovie,
 } from "../packages/rex/capture-media.ts";
 import { supportsRexControl } from "../packages/rex/session.ts";
+import { captureLock } from "./capture-lock.ts";
 import { executable, quote } from "./process.ts";
 import { requireSmokeImage, smokeGuest } from "./smoke-preflight.ts";
 
@@ -53,7 +54,8 @@ for (const binary of ["peekaboo", "rex"]) executable(binary);
 requireSmokeImage();
 const lock = "/private/tmp/multiplexer-capture-" + process.getuid() + ".lock";
 mkdirSync(repo + "/.artifacts", { recursive: true });
-mkdirSync(lock, { mode: 0o700 });
+const signal = captureLock(lock);
+const delay = (ms) => sleep(ms, undefined, { signal });
 const root = mkdtempSync("/private/tmp/as-rx-"),
   home = root + "/home",
   socket = root + "/runtime/rex/server.sock",
@@ -407,7 +409,7 @@ try {
   await delay(2000);
   still("05-terminal");
   if (record.exitCode === null && record.signalCode === null)
-    await new Promise((resolve) => record.once("close", resolve));
+    await once(record, "close", { signal });
   if (record.exitCode !== 0) {
     const failure = report && JSON.parse(report).error;
     throw new Error(
@@ -456,8 +458,7 @@ try {
     }
   } finally {
     server?.kill();
-    await delay(600);
-    rmdirSync(lock);
+    await sleep(600);
     rmSync(root, { recursive: true, force: true });
   }
 }
