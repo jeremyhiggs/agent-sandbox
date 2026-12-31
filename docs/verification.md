@@ -59,13 +59,18 @@ the Aube YAML lock, and `lock:check` verifies its pinned content hash.
 
 For docs-only changes, run source checks and the privacy review. Skip image checks only if runtime, builds, config and tools stay the same. Follow [AGENTS.md](../AGENTS.md) for the other checks.
 
+For changes to the CI bootstrap or host tool locks, run `mise run check:bootstrap`.
+It runs `scripts/ci-setup.sh` in a fresh Linux guest on the host architecture.
+Only the bootstrap script, Mise config, lock and npm sidecars enter the
+read-only mount. The task uses the same local runtime as the image checks.
+Pass `docker` to use Docker.
+
 ## Image checks
 
 Each runtime has its own image store. Use the same runtime to build,
 test and scan all five profiles. Report the architecture you tested.
 
-- **Linux x86_64 with rootless Podman.** Run `mise run build`, then
-  `mise run check:image:runtime` and `mise run scan`, or use the
+- **Linux x86_64 with rootless Podman.** Run `mise run check:image` or use the
   [isolated Podman script](#isolated-podman-checks).
 - **Apple silicon with Apple Container.** Run `mise run check:image`.
 - **Docker.** Run `mise run check:image docker` to match CI.
@@ -86,7 +91,7 @@ with the local engine.
 
 ### Isolated Podman checks
 
-On Linux, run `scripts/podman-security.sh check` to build, test and scan
+On Linux, run `scripts/podman-security.sh check` to check the context, build, test and scan
 all five profiles with rootless Podman. It scans the images even if a
 runtime check fails. Use `build`, `runtime` or `scan` to run one stage.
 Use `audit` for the dependency, host tool, repository and Chrome audits.

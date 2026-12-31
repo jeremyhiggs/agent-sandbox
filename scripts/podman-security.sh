@@ -72,13 +72,5 @@ case $1 in
   rex) mise exec -- node packages/rex/control-smoke.ts ;;
   rex-capture) mise run capture:rex ;;
   rex-amber) mise run test:smoke:amber ;;
-  check)
-    mise run build
-    runtime_status=0
-    scan_status=0
-    mise run check:image:runtime || runtime_status=$?
-    mise run scan || scan_status=$?
-    if ((runtime_status != 0)); then exit "$runtime_status"; fi
-    exit "$scan_status"
-    ;;
+  check) mise run check:image podman ;;
 esac

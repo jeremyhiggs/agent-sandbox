@@ -11,9 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ROOT } from "./paths.ts";
+import { engineArgs, ensureRootlessPodman, selectEngine } from "./runtime.ts";
 
-const engine = process.argv[2] ?? "container";
-assert.ok(["container", "docker"].includes(engine));
+const engine = selectEngine(process.argv[2], true);
+if (engine === "podman") ensureRootlessPodman();
 const root = mkdtempSync(join(tmpdir(), "sandbox-context-"));
 const context = join(root, "context"),
   output = join(root, "output");
@@ -51,14 +52,23 @@ try {
   }
   execFileSync(
     engine,
-    [
+    engineArgs(engine, [
       "build",
-      "--progress",
-      "plain",
-      "--output",
-      `type=local,dest=${output},platform-split=false`,
+      ...(engine === "podman"
+        ? [
+            "--ignorefile",
+            join(context, ".dockerignore"),
+            "--output",
+            `type=local,dest=${output}`,
+          ]
+        : [
+            "--progress",
+            "plain",
+            "--output",
+            `type=local,dest=${output},platform-split=false`,
+          ]),
       context,
-    ],
+    ]),
     { stdio: "inherit" },
   );
   for (const file of allowed)

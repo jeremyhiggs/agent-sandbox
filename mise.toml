@@ -312,8 +312,12 @@ run = "node packages/cli/src/profiles.ts build docker"
 description = "Scan all Docker images (Linux CI)"
 run = "node packages/cli/src/profiles.ts scan docker"
 
+[tasks."check:bootstrap"]
+description = "Test the locked CI install in a fresh Linux container"
+run = "node scripts/check-bootstrap.ts"
+
 [tasks."check:image"]
-description = "Verify, build, test, and scan all profiles using Apple Container (pass docker for CI parity)"
+description = "Verify, build, test and scan all profiles with the local runtime or explicit Docker"
 run = "node packages/cli/src/check-images.ts"
 
 [tasks."check:image:runtime"]
