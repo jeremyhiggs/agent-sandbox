@@ -4,8 +4,13 @@ local selected_row = rex.tui.style({ fg = "#ffffff", bg = "#3b4252", bold = true
 local value_style = rex.tui.style({ fg = "#a9c5e9" })
 local selected_value = rex.tui.style({ fg = "#c4e4ff", bg = "#3b4252" })
 local marker = rex.tui.style({ fg = "#ebcb8b", bg = "#3b4252", bold = true })
-local shortcut = rex.tui.style({ fg = "#eceff4", bold = true })
+local divider = rex.tui.style({ fg = "#465267" })
+local positive = rex.tui.style({ fg = "#98decb", bold = true })
+local warning = rex.tui.style({ fg = "#ffad9e", bold = true })
+local selected_launch = rex.tui.style({ fg = "#acf3dc", bg = "#3b4252", bold = true })
+local selected_stop = rex.tui.style({ fg = "#ffb9ae", bg = "#3b4252", bold = true })
 local action = rex.tui.style({ fg = "#a2adc2" })
+local toggles = { nested = true, login = true, rm = true, ["mount-skills"] = true, ["mount-codex-auth"] = true }
 local flavor = "dev.agent-sandbox.control"
 
 local function clean(text)
@@ -193,18 +198,31 @@ local function setup(launcher, workflows, build)
     return matches
   end
 
-  local function wrap(text, wide, rows)
+  local function wrap(text, wide, rows, words)
     local line, columns = {}, 0
-    for character in clean(text):gmatch("[^\128-\191][\128-\191]*") do
-      local width = #character == 1 and 1 or 2
-      if columns > 0 and columns + width > wide then
-        rows[#rows + 1] = table.concat(line)
-        line, columns = {}, 0
-      end
-      line[#line + 1] = character
-      columns = columns + width
+    local function flush()
+      rows[#rows + 1] = table.concat(line)
+      line, columns = {}, 0
     end
-    rows[#rows + 1] = table.concat(line)
+    for token in clean(text):gmatch(words and "%S+" or ".+") do
+      if words and columns > 0 then
+        if columns + 1 + rex.text.width(token) > wide then
+          flush()
+        else
+          line[#line + 1] = " "
+          columns = columns + 1
+        end
+      end
+      for character in token:gmatch("[^\128-\191][\128-\191]*") do
+        local width = rex.text.width(character)
+        if columns > 0 and columns + width > wide then
+          flush()
+        end
+        line[#line + 1] = character
+        columns = columns + width
+      end
+    end
+    flush()
   end
 
   local function footer(frame, ui, selected, scrollable)
@@ -231,8 +249,10 @@ local function setup(launcher, workflows, build)
         local verb = home_menu and "open" or "choose"
         if selected.id == "__back" then
           verb = "back"
-        elseif selected.id == "launch" and selected.detail then
-          verb = "launch"
+        elseif (selected.id == "launch" or selected.id == "stop") and selected.detail then
+          verb = selected.id
+        elseif selected.value and toggles[selected.id] then
+          verb = "toggle"
         end
         hint("enter", verb)
       end
@@ -252,7 +272,11 @@ local function setup(launcher, workflows, build)
 
     local first = frame.height - row + 1
     for _, pair in ipairs(hints) do
-      frame:print(pair.x, first + pair.row - 1, shortcut(pair.key), action(" " .. pair.label))
+      frame:print(pair.x, first + pair.row - 1, title(pair.key), action(" " .. pair.label))
+    end
+    if first >= 12 and frame.width > 4 then
+      frame:print(3, first - 1, divider(string.rep("─", frame.width - 4)))
+      return first - 1
     end
     return first
   end
@@ -263,74 +287,139 @@ local function setup(launcher, workflows, build)
     for row = 1, frame.height do
       frame:print(1, row, blank)
     end
-    frame:print(1, 1, title("Agent Sandbox"))
-    frame:print(1, 2, muted(clean(ui.heading or "")))
     local wide = math.max(1, frame.width)
-    local cursor = frame.height >= 8 and 4 or 3
-    if ui.field then
-      frame:field(ui.field, 1, cursor)
+    local headings = {}
+    wrap(ui.heading or "Agent Sandbox", math.max(1, wide - 4), headings)
+    local count = math.min(#headings, math.max(1, math.floor(frame.height / 4)))
+    for row = 1, count do
+      frame:print(3, row, title(headings[row]))
+    end
+    local cursor = count + 2
+    if frame.height >= 10 and wide > 4 then
+      frame:print(3, count + 1, divider(string.rep("─", wide - 4)))
+      cursor = cursor + 1
+    end
+    if ui.field and cursor < frame.height then
+      local _, body = frame:cut_top(cursor - 1)
+      body:field(ui.field)
       cursor = cursor + 1
     end
     if ui.view == "menu" then
       local items = visible_items(ui)
       local selected = items[ui.index]
-      local value_column = 1
+      local value_column, project_column = 1, 1
+      local function project_field(item)
+        return wide < 50 and (item.id == "program" or item.id == "checkout" or item.id == "name")
+      end
       for _, item in ipairs(items) do
         if item.value then
-          value_column = math.max(value_column, #item.title + 5)
+          local col = rex.text.width(item.title) + 5
+          if project_field(item) then
+            project_column = math.max(project_column, col)
+          else
+            value_column = math.max(value_column, col)
+          end
         end
       end
       local function column(item)
-        if wide < 60 then
-          return #item.title + 5
+        if project_field(item) then
+          return project_column
+        end
+        if wide - value_column < 10 then
+          return rex.text.width(item.title) + 4
         end
         return value_column
       end
       local detail = {}
-      if selected and selected.value and #selected.value > wide - column(selected) and not selected.detail then
-        wrap(selected.value, wide, detail)
+      local detail_width = math.max(1, wide - 4)
+      if
+        selected
+        and selected.value
+        and rex.text.width(selected.value) > wide - column(selected)
+        and not selected.detail
+      then
+        wrap(selected.value, detail_width, detail)
       end
       if selected then
         for _, line in ipairs({ selected.subtitle or "", selected.detail or "" }) do
           if line ~= "" then
-            wrap(line, wide, detail)
+            wrap(line, detail_width, detail, selected.id == "stop")
           end
         end
       end
       if ui.status then
-        wrap(ui.status, wide, detail)
+        wrap(ui.status, detail_width, detail, true)
       end
       local bottom = footer(frame, ui, selected)
       local available = math.max(0, bottom - cursor)
       local menu_rows = math.min(#items, math.max(1, available - math.min(#detail, 5)))
       local first = math.max(1, ui.index - menu_rows + 1)
+      local spacious = available >= #items + 7
       for i = first, math.min(#items, first + menu_rows - 1) do
         if cursor >= bottom then
           break
         end
-        if items[i].disabled then
-          frame:print(1, cursor, muted("  " .. clean(items[i].title)))
-        elseif i == ui.index then
-          frame:print(1, cursor, selected_row(blank))
-          frame:print(1, cursor, marker("› "), selected_row(clean(items[i].title)))
-        else
-          frame:print(1, cursor, "  " .. clean(items[i].title))
+        local item = items[i]
+        local launch = item.id == "launch" and item.detail
+        local stop = item.id == "stop" and item.detail
+        if
+          spacious
+          and i > 1
+          and (
+            items[i - 1].id == "__back"
+            or launch
+            or stop
+            or (item.value and (item.id == "nested" or item.id == "git"))
+          )
+        then
+          cursor = cursor + 1
         end
-        local value = items[i].value
-        local col = column(items[i])
+        local focused = i == ui.index
+        local label = clean(item.title)
+        if item.disabled then
+          frame:print(3, cursor, muted(label))
+        elseif focused then
+          local style = launch and selected_launch or stop and selected_stop or selected_row
+          frame:print(1, cursor, selected_row(blank))
+          frame:print(1, cursor, marker("› "), style(label))
+        elseif launch or stop then
+          frame:print(3, cursor, (launch and positive or warning)(label))
+        elseif item.id == "__back" then
+          frame:print(3, cursor, action(label))
+        else
+          frame:print(3, cursor, label)
+        end
+        local value = item.value
+        local col = column(item)
         if value and value ~= "" and wide > col then
           local lines = {}
           wrap(value, wide - col, lines)
-          local style = i == ui.index and selected_value or value_style
+          local style = value_style
+          if focused then
+            style = selected_value
+          elseif toggles[item.id] then
+            style = value == "Disabled" and action or positive
+          elseif item.id == "login_file" and value == "Required" then
+            style = warning
+          elseif
+            (item.id == "checkout" and value == "None")
+            or (item.id == "git" and value == "Unset")
+            or (item.id == "sharing" and value == "Default")
+          then
+            style = action
+          end
           frame:print(col, cursor, style(lines[1] .. (#lines > 1 and "…" or "")))
         end
+        cursor = cursor + 1
+      end
+      if spacious and cursor + #detail < bottom then
         cursor = cursor + 1
       end
       for _, line in ipairs(detail) do
         if cursor >= bottom then
           break
         end
-        frame:print(1, cursor, muted(line))
+        frame:print(3, cursor, action(line))
         cursor = cursor + 1
       end
     else
@@ -352,7 +441,7 @@ local function setup(launcher, workflows, build)
           wrap("  From " .. mount.source, wide, rows)
         end
       end
-      local bottom = footer(frame, ui, nil, #rows > frame.height - cursor)
+      local bottom = footer(frame, ui, nil, #rows > frame.height - cursor - (frame.height >= 12 and 1 or 0))
       local visible = math.max(0, bottom - cursor)
       ui.max_offset = math.max(0, #rows - visible)
       ui.offset = math.min(ui.offset or 0, ui.max_offset)

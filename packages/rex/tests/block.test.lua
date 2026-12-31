@@ -86,6 +86,41 @@ local function check_footer(width, first)
 end
 check_footer(43, 19)
 check_footer(100, 20)
+
+local function check_form(height)
+  local cells = {}
+  local form = {
+    view = "menu",
+    heading = "Launch sandbox",
+    worker = true,
+    index = 5,
+    items = {
+      { id = "__back", title = "Back" },
+      { id = "program", title = "Program", value = "Codex" },
+      { id = "checkout", title = "Checkout", value = "None" },
+      { id = "nested", title = "Nested containers", value = "Disabled" },
+      { id = "launch", title = "Launch sandbox", detail = "Read/write: project" },
+    },
+  }
+  spec.draw({ cache = form }, {
+    width = 42,
+    height = height,
+    print = function(_, x, y, first, second)
+      local cell = second or first
+      if type(cell) == "table" then
+        cells[cell.text] = { x = x, y = y, style = cell.style }
+      end
+    end,
+  })
+  assert(cells.Codex.x == cells.None.x and cells.Codex.x < cells.Disabled.x)
+  assert(cells.Codex.style.fg ~= cells.Disabled.style.fg)
+  local launch = cells["Launch sandbox"]
+  assert(launch.style.bg and launch.y < cells[" launch"].y)
+  assert(launch.y - cells.Disabled.y == (height >= 20 and 2 or 1))
+end
+check_form(12)
+check_form(24)
+
 local menu = block.cache.items
 assert(#menu == 3 and menu[2].disabled and menu[3].disabled)
 assert(menu[2].title == "Start a stopped sandbox (0)")
