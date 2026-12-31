@@ -378,14 +378,19 @@ still handles launch choices and stop confirmation.
 rex.bind("ctrl+shift+s", "open_agent_sandbox", { screen = "launch" })
 ```
 
-Use the arrow keys and **Enter** to launch, start, stop, or inspect. **Esc**
-cancels the active prompt or closes the main menu. For a first launch, choose **Shell** and
+Use the arrow keys and **Enter** to choose an action. **Ctrl+Q** closes the
+block from any screen. **Esc** cancels a prompt or closes the main menu.
+Start and Stop show counts for stopped and running sandboxes on this Rex
+server. The menu skips actions with a count of zero. Press **Ctrl+R** to
+refresh the counts.
+
+For a first launch, choose **Shell** and
 **Launch without checkout**. Pick a read/write checkout or enable host login
 only when the task needs it. Nested containers are off in the block unless
 you enable them. The first launch may need to build the image.
 
-To inspect a sandbox, open the block in its Rex session and choose
-**Inspect this sandbox**. On Linux, the block shows the mounts reported by
+On Linux, **Inspect this sandbox** appears in the Rex session of a single
+managed sandbox. The block shows the mounts reported by
 Podman, the recorded login-sharing mode and whether stopping keeps guest files.
 Older sandboxes show **Unknown** for login sharing. Press **r** to refresh.
 

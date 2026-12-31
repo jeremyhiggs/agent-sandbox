@@ -263,6 +263,12 @@ try {
   shortcut.press("esc");
   await waitFor("focus after closing the shortcut", () => focused(original));
 
+  const cancel = open(session, openAction("launch"));
+  cancel.resize(100, 24);
+  await cancel.shown("Launch Agent Sandbox: Program");
+  cancel.press("ctrl+q");
+  await waitFor("focus after Ctrl+Q", () => focused(original));
+
   type Viewport = {
     columns: number;
     rows: number;
@@ -275,6 +281,8 @@ try {
     const manager = open(session, openAction());
     manager.resize(view.columns, view.rows);
     await manager.shown("Launch a sandbox");
+    await manager.shown("Stop a running sandbox (0)");
+    assert.ok(!manager.screen().includes("Inspect this sandbox"));
     await waitFor("focus in Agent Sandbox", () => focused(manager.block));
     await view.show(manager.screen("html"), "menu");
     await manager.select("Launch a sandbox");
@@ -292,6 +300,7 @@ try {
     await view.show(manager.screen("html"), "launch");
     manager.press("enter");
     await manager.shown("Sandbox ready");
+    await manager.shown("Stop a running sandbox (1)");
     const launched = guest(name);
     assert.ok(launched);
     assert.equal(launched.state, "running");
@@ -342,6 +351,7 @@ try {
     await view.show(manager.screen("html"), "stop");
     manager.press("enter");
     await manager.shown(`Stopped sandbox ${name}`);
+    await manager.shown("Start a stopped sandbox (1)");
     assert.equal(guest(name)?.state, "stopped");
 
     await view.show(manager.screen("html"));

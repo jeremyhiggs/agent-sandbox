@@ -4,6 +4,7 @@ local allow_close = false
 local endpoint = "unix:///fixture/rex.sock"
 local redraws = 0
 local request
+local guests = {}
 
 local mock = {
   tui = {
@@ -31,7 +32,15 @@ local mock = {
     end
     error("Unexpected Rex call: " .. method)
   end,
+  json = {
+    decode = function(value)
+      return value
+    end,
+  },
   exec = function(argv, options)
+    if argv[2] == "palette-sandboxes" then
+      return { ok = true, stdout = { ok = true, data = { sandboxes = guests } } }
+    end
     request = { argv = argv, env = options.env }
     return { timed_out = true }
   end,
@@ -53,6 +62,21 @@ local block = {
   end,
 }
 spec.create(block)
+local menu = block.cache.items
+assert(#menu == 3 and menu[2].disabled and menu[3].disabled)
+assert(menu[2].title == "Start a stopped sandbox (0)")
+spec.key(block, { key = "down" })
+assert(block.cache.index == 1)
+guests = { { state = "running", inspectSession = "other" }, { state = "running" } }
+spec.key(block, { key = "ctrl+r" })
+menu = block.cache.items
+assert(#menu == 3 and menu[3].title == "Stop a running sandbox (2)")
+spec.key(block, { key = "down" })
+assert(block.cache.index == 3)
+guests[1] = { state = "stopped", inspectSession = "fixture-session" }
+spec.key(block, { key = "ctrl+r" })
+menu = block.cache.items
+assert(menu[4].id == "inspect" and menu[2].title == "Start a stopped sandbox (1)")
 
 assert(spec.key(block, { key = "esc" }))
 assert(not block.cache.busy and block.cache.status:find("Could not close", 1, true))
@@ -67,6 +91,11 @@ block.cache.field = {
 }
 assert(spec.key(block, { key = "a", text = "a" }) and typed == "a")
 
+allow_close = true
+local before_cancel = redraws
+spec.key(block, { key = "ctrl+q" })
+assert(redraws == before_cancel)
+allow_close = false
 fail_call = true
 spec.methods.open_screen.run(block, { screen = "inspect" })
 assert(not block.cache.busy and block.cache.status:find("could not complete", 1, true))

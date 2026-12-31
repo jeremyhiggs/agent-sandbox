@@ -9,7 +9,7 @@ local function clean(text)
   end))
 end
 
-local function connection(self)
+local function connection(self, origin)
   local version = rex.call("server.version", {})
   local value = version and version.rex_version or ""
   local major, minor, patch, suffix = value:match("^v?(%d+)%.(%d+)%.(%d+)(.*)$")
@@ -37,20 +37,13 @@ local function connection(self)
   end
   local assigned = rex.call("session.describe_block", {
     session_id = self.options.session_id,
-    block_id = self.id,
+    block_id = origin or self.id,
   })
   if not assigned or not assigned.block or assigned.block.host_id ~= server.host_id then
     return nil, "Open the block in the local Rex session."
   end
   return endpoint, server
 end
-
-local commands = {
-  { id = "launch", title = "Launch a sandbox" },
-  { id = "start", title = "Start a stopped sandbox" },
-  { id = "stop", title = "Stop a running sandbox" },
-  { id = "inspect", title = "Inspect this sandbox" },
-}
 
 local function setup(launcher, workflows, build)
   local path = (os.getenv("PATH") or "/usr/bin:/bin") .. ":/opt/homebrew/bin:/usr/local/bin"
@@ -89,9 +82,43 @@ local function setup(launcher, workflows, build)
     ui.field = filter and rex.tui.field({ text = "" }) or nil
   end
 
-  local function home(ui, status)
-    ui.worker, ui.sandbox, ui.status, ui.offset = nil, nil, status, 0
-    show_menu(ui, "Manage sandboxes", commands)
+  local function list_sandboxes(self, origin)
+    local endpoint, reason = connection(self, origin)
+    if not endpoint then
+      return nil, reason
+    end
+    return exec({ launcher, "palette-sandboxes", "--rex", "--json" }, endpoint, 60)
+  end
+
+  local function home(self, status, origin)
+    local ui = self.cache
+    local ok, listing, reason = pcall(list_sandboxes, self, origin)
+    if not ok then
+      listing, reason = nil, "Could not load sandboxes."
+    end
+    local counts = { running = 0, stopped = 0 }
+    local matches = 0
+    for _, sandbox in ipairs(listing and listing.sandboxes or {}) do
+      if counts[sandbox.state] then
+        counts[sandbox.state] = counts[sandbox.state] + 1
+      end
+      if sandbox.inspectSession and sandbox.inspectSession == self.options.session_id then
+        matches = matches + 1
+      end
+    end
+    local function action(id, label, count)
+      return { id = id, title = label .. " (" .. (listing and count or "?") .. ")", disabled = count == 0 }
+    end
+    local items = {
+      { id = "launch", title = "Launch a sandbox" },
+      action("start", "Start a stopped sandbox", counts.stopped),
+      action("stop", "Stop a running sandbox", counts.running),
+    }
+    if matches == 1 then
+      items[#items + 1] = { id = "inspect", title = "Inspect this sandbox" }
+    end
+    ui.worker, ui.sandbox, ui.status, ui.offset = nil, nil, status or reason, 0
+    show_menu(ui, "Manage sandboxes", items)
   end
 
   local function advance(self, value, reason)
@@ -99,7 +126,7 @@ local function setup(launcher, workflows, build)
     while ui.worker do
       local ok, next_step, notice = coroutine.resume(ui.worker, value, reason)
       if not ok then
-        home(ui, tostring(next_step))
+        home(self, tostring(next_step))
         return
       end
       if coroutine.status(ui.worker) == "dead" then
@@ -107,7 +134,7 @@ local function setup(launcher, workflows, build)
         if not message and next_step and next_step.rex_session then
           message = next_step.name and ("Sandbox ready · " .. next_step.name) or "Sandbox ready"
         end
-        home(ui, message)
+        home(self, message)
         return
       end
       local args = next_step.args
@@ -210,7 +237,9 @@ local function setup(launcher, workflows, build)
         if cursor >= frame.height then
           break
         end
-        if i == ui.index then
+        if items[i].disabled then
+          frame:print(1, cursor, muted("  " .. clean(items[i].title)))
+        elseif i == ui.index then
           frame:print(1, cursor, selected_row(blank))
           frame:print(1, cursor, selected_row("› " .. clean(items[i].title)))
         else
@@ -228,7 +257,7 @@ local function setup(launcher, workflows, build)
       if ui.field then
         hint = "Type to filter   ↑↓ Select   Enter Choose   Esc Cancel"
       else
-        hint = ui.worker and "↑↓ Select   Enter Choose   Esc Cancel" or "↑↓ Select   Enter Open   Esc Close"
+        hint = "↑↓ Select   Enter Choose   Esc Cancel"
       end
     else
       local rows = {}
@@ -262,6 +291,12 @@ local function setup(launcher, workflows, build)
       end
     end
     if hint and frame.height > 2 then
+      if ui.view == "menu" and not ui.worker then
+        hint = wide >= 58 and "↑↓ Select   Enter Open   Ctrl+R Refresh   Esc/Ctrl+Q Close"
+          or "Ctrl+R Refresh  Esc/Ctrl+Q Close"
+      else
+        hint = wide >= #hint + 15 and hint .. "   Ctrl+Q Close" or "Esc Back   Ctrl+Q Close"
+      end
       frame:print(1, frame.height, muted(hint))
     end
   end
@@ -279,7 +314,7 @@ local function setup(launcher, workflows, build)
           block_id = self.options.origin,
         }, context)
       else
-        home(ui, context)
+        home(self, context)
       end
     end
   end
@@ -290,7 +325,7 @@ local function setup(launcher, workflows, build)
     local ok, closed = pcall(operation, self, ...)
     ui.busy = false
     if not ok then
-      home(ui, "Agent Sandbox could not complete the action. Check its status before retrying.")
+      home(self, "Agent Sandbox could not complete the action. Check its status before retrying.")
     end
     if not ok or not closed then
       self:redraw()
@@ -299,9 +334,17 @@ local function setup(launcher, workflows, build)
 
   local function handle_key(self, event)
     local ui, k = self.cache, event.key
-    if ui.view == "inspect" then
+    if k == "escape" then
+      k = "esc"
+    end
+    if k == "ctrl+q" or (k == "esc" and ui.view == "menu" and not ui.worker) then
+      if rex.call("block.close", { session_id = self.options.session_id, block_id = self.id }) then
+        return true
+      end
+      ui.status = "Could not close Agent Sandbox. Try again."
+    elseif ui.view == "inspect" then
       if k == "esc" then
-        home(ui)
+        home(self)
       elseif k == "r" then
         inspect(self)
       elseif k == "up" or k == "down" then
@@ -309,11 +352,6 @@ local function setup(launcher, workflows, build)
       end
     elseif k == "esc" and ui.worker then
       advance(self, nil, "cancelled")
-    elseif k == "esc" and ui.view == "menu" then
-      if rex.call("block.close", { session_id = self.options.session_id, block_id = self.id }) then
-        return true
-      end
-      ui.status = "Could not close Agent Sandbox. Try again."
     elseif ui.view == "input" then
       if k == "enter" then
         advance(self, ui.field.text)
@@ -323,8 +361,17 @@ local function setup(launcher, workflows, build)
     elseif ui.view == "menu" then
       local items = visible_items(ui)
       if k == "up" or k == "down" then
-        ui.index = math.max(1, math.min(#items, ui.index + (k == "down" and 1 or -1)))
-      elseif k == "enter" and items[ui.index] then
+        local step = k == "down" and 1 or -1
+        local index = ui.index + step
+        while items[index] and items[index].disabled do
+          index = index + step
+        end
+        if items[index] then
+          ui.index = index
+        end
+      elseif k == "ctrl+r" and not ui.worker then
+        home(self)
+      elseif k == "enter" and items[ui.index] and not items[ui.index].disabled then
         local choice = items[ui.index].id
         if ui.worker then
           advance(self, choice)
@@ -355,7 +402,7 @@ local function setup(launcher, workflows, build)
     description = "Manage Agent Sandbox (build " .. build .. ")",
     options = { session_id = "string", origin = "string?" },
     create = function(self)
-      home(self.cache)
+      home(self, nil, self.options.origin)
     end,
     draw = draw,
     key = key,

@@ -1868,7 +1868,11 @@ Notes:
       if (rexPreview && !rexHost?.startsWith("unix:///"))
         throw new Error("Select a local Rex server");
       if (palette && !podman) ensureContainerService(executable("container"));
-      const sandboxes: { name: string; state: string }[] = [];
+      const sandboxes: {
+        name: string;
+        state: string;
+        inspectSession?: string;
+      }[] = [];
       for (const { name: id, labels, state } of listGuests()) {
         if (!id || !isManaged(labels)) continue;
         if (
@@ -1877,7 +1881,12 @@ Notes:
         )
           continue;
         if (rexHost && labels[REX_SERVER_LABEL] !== rexHost) continue;
-        sandboxes.push({ name: id, state });
+        sandboxes.push({
+          name: id,
+          state,
+          inspectSession:
+            rexPreview && podman ? labels[REX_SESSION_LABEL] : undefined,
+        });
         if (!options.json) console.log(`${id}\t${state}`);
       }
       respond({ sandboxes });
