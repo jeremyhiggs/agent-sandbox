@@ -384,10 +384,17 @@ Start and Stop show counts for stopped and running sandboxes on this Rex
 server. The menu skips actions with a count of zero. Press **Ctrl+R** to
 refresh the counts.
 
-For a first launch, choose **Shell** and
-**Launch without checkout**. Pick a read/write checkout or enable host login
-only when the task needs it. Nested containers are off in the block unless
-you enable them. The first launch may need to build the image.
+Choose a program, review its settings, then select **Launch sandbox**.
+**Checkout** starts with the Git checkout in the focused terminal, if one
+exists. **RW** means the sandbox can write to your host files. Select
+**Checkout** to choose **None**, enter a path or browse other projects.
+**Sandbox name** lets you edit the name. Clear the field to use the suggested
+name again.
+
+Nested containers start off. Agent programs start with **Host login in agent**
+enabled. Turn it off to sign in inside the guest. Shell never shares a login.
+For a first launch without host files, choose **Shell** and set **Checkout**
+to **None**. The first launch may need to build the image.
 
 On Linux, **Inspect this sandbox** appears in the Rex session of a single
 managed sandbox. The block shows the mounts reported by

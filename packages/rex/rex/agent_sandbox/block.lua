@@ -1,6 +1,8 @@
 local title = rex.tui.style({ bold = true, fg = "#79ded1" })
 local muted = rex.tui.style({ dim = true })
 local selected_row = rex.tui.style({ fg = "#ffffff", bg = "#294573", bold = true })
+local value_style = rex.tui.style({ fg = "#a9c5e9" })
+local selected_value = rex.tui.style({ fg = "#c4e4ff", bg = "#294573" })
 local flavor = "dev.agent-sandbox.control"
 
 local function clean(text)
@@ -219,7 +221,16 @@ local function setup(launcher, workflows, build)
     if ui.view == "menu" then
       local items = visible_items(ui)
       local selected = items[ui.index]
+      local value_column = 1
+      for _, item in ipairs(items) do
+        if item.value then
+          value_column = math.max(value_column, #item.title + 5)
+        end
+      end
       local detail = {}
+      if selected and selected.value and #selected.value > wide - value_column + 1 and not selected.detail then
+        wrap(selected.value, wide, detail)
+      end
       if selected then
         for _, line in ipairs({ selected.subtitle or "", selected.detail or "" }) do
           if line ~= "" then
@@ -244,6 +255,13 @@ local function setup(launcher, workflows, build)
           frame:print(1, cursor, selected_row("› " .. clean(items[i].title)))
         else
           frame:print(1, cursor, "  " .. clean(items[i].title))
+        end
+        local value = items[i].value
+        if value and value ~= "" and wide > value_column then
+          local lines = {}
+          wrap(value, wide - value_column, lines)
+          local style = i == ui.index and selected_value or value_style
+          frame:print(value_column, cursor, style(lines[1] .. (#lines > 1 and "…" or "")))
         end
         cursor = cursor + 1
       end

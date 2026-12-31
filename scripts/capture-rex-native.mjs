@@ -354,11 +354,15 @@ try {
   await delay(1300);
   press("enter");
   await shown("Launch Shell");
+  await select("Checkout");
+  await shown("None");
+  await select("None");
+  await shown("Launch Shell");
   await select("Sandbox name");
   await delay(300);
   press("ctrl+a", "ctrl+k", ...name, "enter");
-  await shown("Launch without checkout");
-  await highlight("Launch without checkout");
+  await shown("Launch sandbox");
+  await highlight("Launch sandbox");
   await delay(1100);
   still("02-launch");
   await delay(1200);

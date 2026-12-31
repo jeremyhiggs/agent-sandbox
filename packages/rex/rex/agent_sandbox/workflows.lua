@@ -104,9 +104,9 @@ return function(launcher, api)
     end
 
     while true do
-      local items = {}
-      if state.selected then
-        items[#items + 1] = { id = "clear", title = "Clear selected checkout" }
+      local items = { { id = "none", title = "None" } }
+      if current then
+        items[#items + 1] = { id = "current", title = "Current checkout", subtitle = "Read/write: " .. current }
       end
       items[#items + 1] = { id = "path", title = "Enter checkout path…" }
       if state.listing then
@@ -122,10 +122,10 @@ return function(launcher, api)
           end
         end
       else
-        items[#items + 1] = { id = "load", title = "Load projects…" }
+        items[#items + 1] = { id = "load", title = "Choose another checkout…" }
       end
       local choice = pick(
-        checkout_error or (state.listing and "Choose project" or "Choose another checkout"),
+        checkout_error or (state.listing and "Choose project" or "Checkout"),
         items,
         "Back",
         state.listing and "Filter projects" or nil
@@ -138,8 +138,10 @@ return function(launcher, api)
           return state.selected
         end
         state.listing = nil
-      elseif choice == "clear" then
+      elseif choice == "none" then
         return nil
+      elseif choice == "current" then
+        return context
       elseif choice == "load" or choice == "refresh" then
         load_projects(choice == "refresh", state.root)
       elseif choice == "root" then
@@ -161,7 +163,7 @@ return function(launcher, api)
           if type(selected.checkout) ~= "string" or (choice ~= "path" and selected.checkout ~= path) then
             checkout_error = "Checkout unavailable — choose another or refresh"
           else
-            return selected.checkout ~= current and selected or nil
+            return selected.checkout == current and context or selected
           end
         end
       end
@@ -170,8 +172,7 @@ return function(launcher, api)
 
   local function launch(ctx, server)
     local initial = launch_context(focused_directory(ctx, server, api.call))
-    local state = {}
-    local current = type(initial.checkout) == "string" and initial or nil
+    local state = { selected = type(initial.checkout) == "string" and initial or nil }
     local program, program_title, custom_name, login, login_file, prompt, previous_program
     local nested = false
     local function name_for(context)
@@ -201,7 +202,7 @@ return function(launcher, api)
       end
       if program ~= "shell" then
         argv[#argv + 1] = "--agent=" .. program
-        if login == "share" then
+        if login then
           argv[#argv + 1] = "--use-host-login"
           if login_file then
             argv[#argv + 1] = "--login-file=" .. login_file
@@ -224,7 +225,7 @@ return function(launcher, api)
           return
         end
         if program ~= previous_program then
-          login, login_file = nil, nil
+          login, login_file = program ~= "shell", nil
           previous_program = program
         end
         for _, item in ipairs(initial.programs) do
@@ -234,73 +235,47 @@ return function(launcher, api)
           end
         end
       end
-      local auth = program ~= "shell" and login == "share" and "Using host login" or nil
+      local path = state.selected and state.selected.checkout
+      local access = path and ("Read/write: " .. path) or nil
       local items = {
         {
-          id = "private",
-          title = "Launch without checkout",
-          subtitle = name_for(initial),
-          detail = auth,
+          id = "checkout",
+          title = "Checkout",
+          value = path and ("RW · " .. (path:match("([^/]+)$") or path)) or "None",
+          detail = access,
         },
-      }
-      local function checkout_row(id, title, checkout)
-        if checkout then
-          items[#items + 1] = {
-            id = id,
-            title = title,
-            subtitle = "Read/write: "
-              .. (checkout.checkout:match("([^/]+)$") or checkout.checkout)
-              .. " — "
-              .. checkout.checkout,
-            detail = auth,
-          }
-        end
-      end
-      checkout_row("current", "Launch with current checkout", current)
-      checkout_row("selected", "Launch with selected checkout", state.selected)
-      items[#items + 1] =
-        { id = "checkout", title = "Choose another checkout…", subtitle = state.selected and state.selected.checkout }
-      items[#items + 1] = {
-        id = "name",
-        title = "Sandbox name…",
-        subtitle = custom_name or (state.selected and "Automatic: based on checkout" or initial.name),
-      }
-      items[#items + 1] = {
-        id = "nested",
-        title = nested and "Disable nested containers" or "Enable nested containers",
-        subtitle = nested and "Allow container builds inside this sandbox" or "Off by default",
+        { id = "name", title = "Sandbox name", value = name_for(state.selected) },
+        { id = "nested", title = "Nested containers", value = nested and "Enabled" or "Disabled" },
       }
       if program ~= "shell" then
         items[#items + 1] = {
           id = "login",
-          title = login == "share" and "Disable host login in agent" or "Enable host login in agent",
-          subtitle = login == "share" and "Sign in inside sandbox instead" or "Use existing host login",
+          title = "Host login in agent",
+          value = login and "Enabled" or "Disabled",
         }
-        if login == "share" and needs_login_file() then
+        if login and needs_login_file() then
           items[#items + 1] = {
             id = "login_file",
-            title = "Choose host login file…",
-            subtitle = login_file and "File selected" or "Required before launch",
+            title = "Host login file",
+            value = login_file and "Selected" or "Required",
           }
         end
-        items[#items + 1] = {
-          id = "prompt",
-          title = "Initial prompt…",
-          subtitle = prompt or "None",
-        }
+        items[#items + 1] = { id = "prompt", title = "Initial prompt", value = prompt or "" }
       end
+      items[#items + 1] = { id = "launch", title = "Launch sandbox", detail = access }
       local choice = pick("Launch " .. program_title, items, "Back")
       if not choice then
         return
       end
       if choice == back then
         program = nil
-      elseif choice == "private" or choice == "current" or choice == "selected" then
-        if login ~= "share" or not needs_login_file() or login_file or choose_login_file("Launch") then
-          return launch(choice == "current" and current or choice == "selected" and state.selected or nil)
+      elseif choice == "launch" then
+        if not login or not needs_login_file() or login_file or choose_login_file("Launch") then
+          return launch(state.selected)
         end
       elseif choice == "checkout" then
         state.selected = choose_checkout(initial, state)
+        state.listing = nil
       elseif choice == "name" then
         local value = answer(api.input({ title = "Sandbox name", value = name_for(state.selected), confirm = "Save" }))
         if value then
@@ -310,11 +285,7 @@ return function(launcher, api)
       elseif choice == "nested" then
         nested = not nested
       elseif choice == "login" then
-        if login == "share" then
-          login, login_file = nil, nil
-        else
-          login = "share"
-        end
+        login, login_file = not login, nil
       elseif choice == "login_file" then
         choose_login_file("Save")
       elseif choice == "prompt" then
