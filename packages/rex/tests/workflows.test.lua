@@ -54,6 +54,8 @@ local mock = {
         name = checkout == "/work/current" and "current-auto"
           or checkout == "/work/other" and "other-auto"
           or "sandbox-auto",
+        defaults = { cpus = "4", memory = "4G", dns = "192.0.2.1", home = "/fixture/home" },
+        git = { GIT_AUTHOR_NAME = "Author", GIT_COMMITTER_NAME = "Committer" },
         programs = {
           { id = "shell", title = "Shell" },
           { id = "codex", title = "Codex" },
@@ -386,6 +388,106 @@ invoke("launch", {
 })
 argv = launch_args()
 assert(option(argv, "--login-file=") == "/fixture/new")
+
+local shell, git, resources, sharing =
+  "Launch Shell", "Git commit identity", "Resources and startup", "Sharing and ports"
+invoke("launch", {
+  pick(programs, "shell"),
+  pick(shell, "git"),
+  state_step(git, "git-name", function(items)
+    check(items, "git-name", "detail", "Author: Author   Committer: Committer")
+  end),
+  input("Git name", "Test User"),
+  pick(git, "git-email"),
+  input("Git email", "test@example.invalid"),
+  pick(git, back),
+  pick(shell, "resources"),
+  state_step(resources, "cpus", function(items)
+    check(items, "cpus", "value", "4")
+    check(items, "memory", "value", "4G")
+    check(items, "dns", "value", "192.0.2.1")
+    check(items, "rm", "value", "Disabled")
+  end),
+  input("CPUs", "6"),
+  pick(resources, "memory"),
+  input("Memory", "8G"),
+  pick(resources, "dns"),
+  input("DNS", "192.0.2.2"),
+  pick(resources, "image"),
+  input("Image", "fixture:test"),
+  pick(resources, "terminal"),
+  input("Terminal name", "review"),
+  pick(resources, "rm"),
+  pick(resources, "exec"),
+  pick("Custom command", "add"),
+  input("Custom command", "echo"),
+  pick("Custom command", "add"),
+  input("Custom command", "two words"),
+  pick("Custom command", back),
+  pick(resources, back),
+  pick(shell, "sharing"),
+  pick(sharing, "mount-skills"),
+  pick(sharing, "home"),
+  input("Host home", "/fixture/other"),
+  pick(sharing, "mount-codex-auth"),
+  pick(sharing, "publish"),
+  pick("TCP ports", "add"),
+  input("TCP ports", "3000:80"),
+  pick("TCP ports", "add"),
+  input("TCP ports", "3001:81"),
+  pick("TCP ports", back),
+  pick(sharing, "volume"),
+  pick("Directory mounts", "add"),
+  input("Directory mounts", "/tmp/in:/data:ro"),
+  pick("Directory mounts", "add"),
+  input("Directory mounts", "/tmp/out:/results:rw"),
+  pick("Directory mounts", "1"),
+  input("Directory mounts", "", "/tmp/in:/data:ro"),
+  pick("Directory mounts", back),
+  pick(sharing, back),
+  pick(shell, "launch"),
+})
+argv = launch_args()
+for _, flag in ipairs({
+  "--git-name=Test User",
+  "--git-email=test@example.invalid",
+  "--cpus=6",
+  "--memory=8G",
+  "--dns=192.0.2.2",
+  "--image=fixture:test",
+  "--terminal=review",
+  "--rm",
+  "--mount-skills",
+  "--home=/fixture/other",
+  "--mount-codex-auth",
+  "--publish=3000:80",
+  "--publish=3001:81",
+  "--volume=/tmp/out:/results:rw",
+}) do
+  assert(has_flag(argv, flag), flag)
+end
+assert(not has_flag(argv, "--volume=/tmp/in:/data:ro"))
+assert(argv[#argv - 2] == "--exec" and argv[#argv - 1] == "echo" and argv[#argv] == "two words")
+
+invoke("launch", {
+  pick(programs, "shell"),
+  pick(shell, "resources"),
+  pick(resources, "cpus"),
+  input("CPUs", "2"),
+  pick(resources, "cpus"),
+  input("CPUs", "", "2"),
+  pick(resources, back),
+  pick(shell, "checkout"),
+  pick(first, "none"),
+  pick(shell, "git"),
+  state_step(git, back, function(items)
+    check(items, "git-name", "value", "Unset")
+  end),
+  pick(shell, "launch"),
+})
+argv = launch_args()
+assert(not option(argv, "--cpus=") and not option(argv, "--git-name=") and not option(argv, "--dns="))
+assert(not has_flag(argv, "--rm") and not has_flag(argv, "--mount-skills") and not has_flag(argv, "--mount-codex-auth"))
 
 -- Stopping a sandbox named 'back' must not collide with the navigation row.
 invoke("stop", {

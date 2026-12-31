@@ -227,8 +227,14 @@ local function setup(launcher, workflows, build)
           value_column = math.max(value_column, #item.title + 5)
         end
       end
+      local function column(item)
+        if wide < 60 then
+          return #item.title + 5
+        end
+        return value_column
+      end
       local detail = {}
-      if selected and selected.value and #selected.value > wide - value_column + 1 and not selected.detail then
+      if selected and selected.value and #selected.value > wide - column(selected) and not selected.detail then
         wrap(selected.value, wide, detail)
       end
       if selected then
@@ -257,11 +263,12 @@ local function setup(launcher, workflows, build)
           frame:print(1, cursor, "  " .. clean(items[i].title))
         end
         local value = items[i].value
-        if value and value ~= "" and wide > value_column then
+        local col = column(items[i])
+        if value and value ~= "" and wide > col then
           local lines = {}
-          wrap(value, wide - value_column, lines)
+          wrap(value, wide - col, lines)
           local style = i == ui.index and selected_value or value_style
-          frame:print(value_column, cursor, style(lines[1] .. (#lines > 1 and "…" or "")))
+          frame:print(col, cursor, style(lines[1] .. (#lines > 1 and "…" or "")))
         end
         cursor = cursor + 1
       end
@@ -273,9 +280,9 @@ local function setup(launcher, workflows, build)
         cursor = cursor + 1
       end
       if ui.field then
-        hint = "Type to filter   ↑↓ Select   Enter Choose   Esc Cancel"
+        hint = "Type to filter   Ctrl+R Refresh   Enter Choose   Esc Back"
       else
-        hint = "↑↓ Select   Enter Choose   Esc Cancel"
+        hint = "↑↓ Select   Enter Choose   Esc Back"
       end
     else
       local rows = {}
@@ -303,7 +310,7 @@ local function setup(launcher, workflows, build)
         frame:print(1, cursor + index - 1, rows[ui.offset + index])
       end
       if ui.view == "inspect" then
-        hint = ui.max_offset > 0 and "↑↓ Scroll   r Refresh   Esc Back" or "r Refresh   Esc Back"
+        hint = ui.max_offset > 0 and "↑↓ Scroll   Ctrl+R Refresh   Esc Back" or "Ctrl+R Refresh   Esc Back"
       elseif ui.view == "input" then
         hint = "Enter Confirm   Esc Cancel"
       end
@@ -313,7 +320,13 @@ local function setup(launcher, workflows, build)
         hint = wide >= 58 and "↑↓ Select   Enter Open   Ctrl+R Refresh   Esc/Ctrl+Q Close"
           or "Ctrl+R Refresh  Esc/Ctrl+Q Close"
       else
-        hint = wide >= #hint + 15 and hint .. "   Ctrl+Q Close" or "Esc Back   Ctrl+Q Close"
+        if wide >= #hint + 15 then
+          hint = hint .. "   Ctrl+Q Close"
+        elseif ui.view == "inspect" or (ui.view == "menu" and ui.field) then
+          hint = "Ctrl+R Refresh  Esc Back  Ctrl+Q Close"
+        else
+          hint = "Enter Select  Esc Back  Ctrl+Q Close"
+        end
       end
       frame:print(1, frame.height, muted(hint))
     end
@@ -363,13 +376,17 @@ local function setup(launcher, workflows, build)
     elseif ui.view == "inspect" then
       if k == "esc" then
         home(self)
-      elseif k == "r" then
+      elseif k == "ctrl+r" or k == "r" then
         inspect(self)
       elseif k == "up" or k == "down" then
         ui.offset = math.max(0, math.min(ui.max_offset or 0, ui.offset + (k == "down" and 1 or -1)))
       end
     elseif k == "esc" and ui.worker then
-      advance(self, nil, "cancelled")
+      if ui.view == "menu" and ui.items[1] and ui.items[1].id == "__back" then
+        advance(self, "__back")
+      else
+        advance(self, nil, "cancelled")
+      end
     elseif ui.view == "input" then
       if k == "enter" then
         advance(self, ui.field.text)
@@ -387,8 +404,12 @@ local function setup(launcher, workflows, build)
         if items[index] then
           ui.index = index
         end
-      elseif k == "ctrl+r" and not ui.worker then
-        home(self)
+      elseif k == "ctrl+r" then
+        if not ui.worker then
+          home(self)
+        elseif ui.field then
+          advance(self, "refresh")
+        end
       elseif k == "enter" and items[ui.index] and not items[ui.index].disabled then
         local choice = items[ui.index].id
         if ui.worker then

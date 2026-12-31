@@ -266,6 +266,21 @@ try {
   const cancel = open(session, openAction("launch"));
   cancel.resize(100, 24);
   await cancel.shown("Launch Agent Sandbox: Program");
+  await cancel.select("Shell");
+  await cancel.shown("Launch Shell");
+  await cancel.select("Resources and startup");
+  await cancel.shown("Delete on stop");
+  await cancel.select("CPUs");
+  cancel.press("2", "enter");
+  await cancel.shown("Resources and startup");
+  cancel.press("esc");
+  await cancel.shown("2 CPUs");
+  await cancel.select("Git commit identity");
+  await cancel.shown("Email");
+  cancel.press("esc");
+  await cancel.shown("Launch Shell");
+  cancel.press("esc");
+  await cancel.shown("Launch Agent Sandbox: Program");
   cancel.press("ctrl+q");
   await waitFor("focus after Ctrl+Q", () => focused(original));
 

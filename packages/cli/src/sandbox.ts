@@ -450,9 +450,9 @@ function rexSession(labels: Labels): RexSession | undefined {
 
 function gitIdentityEnvironment(
   checkout: string | undefined,
-  options: Options,
-): string[] {
-  const values: string[] = [];
+  options: Pick<Options, "git-name" | "git-email">,
+): Record<string, string> {
+  const values: Record<string, string> = {};
   const env = { ...process.env };
   for (const key of [
     "GIT_DIR",
@@ -499,8 +499,8 @@ function gitIdentityEnvironment(
         unavailable = true;
       }
     }
-    if (name !== undefined) values.push(`GIT_${role}_NAME=${name}`);
-    if (email !== undefined) values.push(`GIT_${role}_EMAIL=${email}`);
+    if (name !== undefined) values[`GIT_${role}_NAME`] = name;
+    if (email !== undefined) values[`GIT_${role}_EMAIL`] = email;
   }
   if (unavailable)
     console.error(
@@ -509,6 +509,8 @@ function gitIdentityEnvironment(
   return values;
 }
 
+const defaultCpus = "4";
+const defaultMemory = "4G";
 const engine = localEngine();
 const podman = engine === "podman";
 const guest = (...args: string[]) => runEngine(engine, args);
@@ -775,9 +777,9 @@ export function createSandbox(options: Options): Sandbox {
     "--name",
     name,
     "--cpus",
-    options.cpus ?? "4",
+    options.cpus ?? defaultCpus,
     "--memory",
-    options.memory ?? "4G",
+    options.memory ?? defaultMemory,
     "--workdir",
     checkout ?? "/",
     "--env",
@@ -839,7 +841,8 @@ export function createSandbox(options: Options): Sandbox {
     args.push("--publish", `127.0.0.1:${port}`);
   if (options.rm) args.push("--rm");
   args.push("--env", `CODEX_HOME=${codex}`);
-  for (const value of identity) args.push("--env", value);
+  for (const [key, value] of Object.entries(identity))
+    args.push("--env", `${key}=${value}`);
   console.error(`Starting ${name}; host mounts:`);
   for (const [target, { source, readonly }] of mounts) {
     if (/[:,\n]/.test(source) || /[:,\n]/.test(target))
@@ -1131,6 +1134,15 @@ function paletteContext(path?: string) {
   return {
     name: `${(project || "sandbox").slice(0, 23)}-${randomUUID().slice(0, 8)}`,
     checkout: checkout ?? null,
+    ...(process.env.AGENT_SANDBOX_REX_PREVIEW === "1" && {
+      git: gitIdentityEnvironment(checkout, {}),
+      defaults: {
+        cpus: defaultCpus,
+        memory: defaultMemory,
+        dns: podman ? "Host resolver" : DEFAULT_DNS,
+        home: homedir(),
+      },
+    }),
     programs: (["shell", ...AGENTS] as const).map((id) => ({
       id,
       title: titles[id],

@@ -959,6 +959,26 @@ test("palette context resolves an explicit checkout without starting a runtime",
       context.programs.map((entry: { id: string }) => entry.id),
       ["shell", "codex", "opencode", "claude", "agy"],
     );
+    assert.equal(context.git, undefined);
+    Object.assign(env, {
+      AGENT_SANDBOX_REX_PREVIEW: "1",
+      CONTAINER_DNS: "192.0.2.1",
+      GIT_AUTHOR_NAME: "Test Author",
+      GIT_AUTHOR_EMAIL: "author@example.invalid",
+      GIT_COMMITTER_NAME: "Test Committer",
+      GIT_COMMITTER_EMAIL: "committer@example.invalid",
+    });
+    const rex = data([`--mount-git=${folder}`]);
+    assert.equal(rex.defaults.cpus, "4");
+    assert.equal(rex.defaults.memory, "4G");
+    assert.equal(rex.defaults.dns, "192.0.2.1");
+    assert.deepEqual(rex.git, {
+      GIT_AUTHOR_NAME: "Test Author",
+      GIT_AUTHOR_EMAIL: "author@example.invalid",
+      GIT_COMMITTER_NAME: "Test Committer",
+      GIT_COMMITTER_EMAIL: "committer@example.invalid",
+    });
+    assert.deepEqual(data().git, {});
     assert.equal(data().checkout, null);
     assert.equal(data([`--mount-git=${join(root, "missing")}`]).checkout, null);
     assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");

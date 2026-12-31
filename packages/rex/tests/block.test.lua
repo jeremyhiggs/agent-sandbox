@@ -106,6 +106,9 @@ assert(request.argv[2] == "rex-preview" and request.env.REX_SERVER == endpoint)
 assert(request.env.PATH:find(":/opt/homebrew/bin:/usr/local/bin", 1, true))
 assert(request.env.PATH:find(":" .. os.getenv("HOME") .. "/.local/bin", 1, true))
 
+local before_refresh = request
+spec.key(block, { key = "ctrl+r" })
+assert(request ~= before_refresh and request.argv[2] == "rex-preview")
 spec.key(block, { key = "esc" })
 allow_close = true
 local before_close = redraws
