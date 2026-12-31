@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { quote } from "../../scripts/process.ts";
@@ -52,6 +53,13 @@ const names = new Set<string>();
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("REX_")),
 );
+// Keep the installed tools when the test gives Rex its own data directory.
+if (amber) {
+  env.MISE_DATA_DIR ??= join(
+    env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
+    "mise",
+  );
+}
 Object.assign(env, {
   HOME: linux ? home : process.env.HOME,
   XDG_CONFIG_HOME: join(root, "config"),
