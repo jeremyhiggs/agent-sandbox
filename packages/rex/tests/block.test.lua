@@ -74,7 +74,9 @@ local function check_footer(width, first)
     height = 20,
     print = function(_, x, y, key, label)
       if y >= first and label then
-        assert(key.style.bold and not label.style.bold and key.style.fg ~= label.style.fg)
+        assert(key.style.bold and not label.style.bold)
+        assert(key.style.fg == nil and label.style.fg.dark and label.style.fg.light)
+        assert(label.style.fg.dark ~= label.style.fg.light)
         assert(x + mock.text.width(key.text .. label.text) - 1 <= width)
         seen[key.text] = { label.text, y }
       end

@@ -10,6 +10,8 @@ local warning = rex.tui.style({ fg = "#ffad9e", bold = true })
 local selected_launch = rex.tui.style({ fg = "#acf3dc", bg = "#3b4252", bold = true })
 local selected_stop = rex.tui.style({ fg = "#ffb9ae", bg = "#3b4252", bold = true })
 local action = rex.tui.style({ fg = "#a2adc2" })
+local shortcut_key = rex.tui.style({ bold = true })
+local shortcut_action = rex.tui.style({ fg = { dark = "#88c0d0", light = "#22647a" } })
 local toggles = { nested = true, login = true, rm = true, ["mount-skills"] = true, ["mount-codex-auth"] = true }
 local flavor = "dev.agent-sandbox.control"
 
@@ -272,7 +274,7 @@ local function setup(launcher, workflows, build)
 
     local first = frame.height - row + 1
     for _, pair in ipairs(hints) do
-      frame:print(pair.x, first + pair.row - 1, title(pair.key), action(" " .. pair.label))
+      frame:print(pair.x, first + pair.row - 1, shortcut_key(pair.key), shortcut_action(" " .. pair.label))
     end
     if first >= 12 and frame.width > 4 then
       frame:print(3, first - 1, divider(string.rep("─", frame.width - 4)))
