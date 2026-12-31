@@ -7,10 +7,15 @@ local request
 local guests = {}
 
 local mock = {
+  text = {
+    width = function(text)
+      return select(2, text:gsub("[^\128-\191]", ""))
+    end,
+  },
   tui = {
-    style = function()
+    style = function(style)
       return function(text)
-        return text
+        return { text = text, style = style }
       end
     end,
   },
@@ -62,6 +67,25 @@ local block = {
   end,
 }
 spec.create(block)
+local function check_footer(width, first)
+  local seen = {}
+  spec.draw(block, {
+    width = width,
+    height = 20,
+    print = function(_, x, y, key, label)
+      if y >= first and label then
+        assert(key.style.bold and not label.style.bold and key.style.fg ~= label.style.fg)
+        assert(x + mock.text.width(key.text .. label.text) - 1 <= width)
+        seen[key.text] = { label.text, y }
+      end
+    end,
+  })
+  assert(seen["↑↓"][2] == first and seen.enter[1] == " open")
+  assert(seen["ctrl+r"][1] == " refresh" and seen.esc[1] == " close")
+  assert(seen["ctrl+q"][2] == 20)
+end
+check_footer(43, 19)
+check_footer(100, 20)
 local menu = block.cache.items
 assert(#menu == 3 and menu[2].disabled and menu[3].disabled)
 assert(menu[2].title == "Start a stopped sandbox (0)")

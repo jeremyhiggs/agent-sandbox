@@ -1,8 +1,11 @@
-local title = rex.tui.style({ bold = true, fg = "#79ded1" })
+local title = rex.tui.style({ bold = true, fg = "#eceff4" })
 local muted = rex.tui.style({ dim = true })
-local selected_row = rex.tui.style({ fg = "#ffffff", bg = "#294573", bold = true })
+local selected_row = rex.tui.style({ fg = "#ffffff", bg = "#3b4252", bold = true })
 local value_style = rex.tui.style({ fg = "#a9c5e9" })
-local selected_value = rex.tui.style({ fg = "#c4e4ff", bg = "#294573" })
+local selected_value = rex.tui.style({ fg = "#c4e4ff", bg = "#3b4252" })
+local marker = rex.tui.style({ fg = "#ebcb8b", bg = "#3b4252", bold = true })
+local shortcut = rex.tui.style({ fg = "#eceff4", bold = true })
+local action = rex.tui.style({ fg = "#a2adc2" })
 local flavor = "dev.agent-sandbox.control"
 
 local function clean(text)
@@ -145,6 +148,7 @@ local function setup(launcher, workflows, build)
         return
       elseif next_step.kind == "input" then
         ui.view, ui.heading, ui.placeholder = "input", args[1].title, args[1].placeholder
+        ui.confirm = args[1].confirm
         ui.field = rex.tui.field({ text = args[1].value or "" })
         return
       elseif next_step.kind == "call" then
@@ -203,6 +207,56 @@ local function setup(launcher, workflows, build)
     rows[#rows + 1] = table.concat(line)
   end
 
+  local function footer(frame, ui, selected, scrollable)
+    if frame.height < 4 or ui.view == "waiting" then
+      return frame.height
+    end
+    local hints = {}
+    local x, row = 3, 1
+    local function hint(key, label)
+      local size = rex.text.width(key) + 1 + rex.text.width(label)
+      if x + size - 1 > frame.width and x > 3 and frame.height >= 9 and row < 3 then
+        x, row = 3, row + 1
+      end
+      if x + size - 1 <= frame.width then
+        hints[#hints + 1] = { x = x, row = row, key = key, label = label }
+        x = x + size + 3
+      end
+    end
+
+    local home_menu = ui.view == "menu" and not ui.worker
+    if ui.view == "menu" then
+      hint("↑↓", "move")
+      if selected and not selected.disabled then
+        local verb = home_menu and "open" or "choose"
+        if selected.id == "__back" then
+          verb = "back"
+        elseif selected.id == "launch" and selected.detail then
+          verb = "launch"
+        end
+        hint("enter", verb)
+      end
+      if ui.field then
+        hint("type", "to filter")
+      end
+    elseif ui.view == "input" then
+      hint("enter", (ui.confirm or "confirm"):lower())
+    elseif scrollable then
+      hint("↑↓", "scroll")
+    end
+    if home_menu or ui.view == "inspect" or (ui.view == "menu" and ui.field) then
+      hint("ctrl+r", "refresh")
+    end
+    hint("esc", home_menu and "close" or ui.view == "input" and "cancel" or "back")
+    hint("ctrl+q", "close")
+
+    local first = frame.height - row + 1
+    for _, pair in ipairs(hints) do
+      frame:print(pair.x, first + pair.row - 1, shortcut(pair.key), action(" " .. pair.label))
+    end
+    return first
+  end
+
   local function draw(self, frame)
     local ui = self.cache
     local blank = string.rep(" ", frame.width)
@@ -217,7 +271,6 @@ local function setup(launcher, workflows, build)
       frame:field(ui.field, 1, cursor)
       cursor = cursor + 1
     end
-    local hint
     if ui.view == "menu" then
       local items = visible_items(ui)
       local selected = items[ui.index]
@@ -247,18 +300,19 @@ local function setup(launcher, workflows, build)
       if ui.status then
         wrap(ui.status, wide, detail)
       end
-      local available = math.max(0, frame.height - cursor)
+      local bottom = footer(frame, ui, selected)
+      local available = math.max(0, bottom - cursor)
       local menu_rows = math.min(#items, math.max(1, available - math.min(#detail, 5)))
       local first = math.max(1, ui.index - menu_rows + 1)
       for i = first, math.min(#items, first + menu_rows - 1) do
-        if cursor >= frame.height then
+        if cursor >= bottom then
           break
         end
         if items[i].disabled then
           frame:print(1, cursor, muted("  " .. clean(items[i].title)))
         elseif i == ui.index then
           frame:print(1, cursor, selected_row(blank))
-          frame:print(1, cursor, selected_row("› " .. clean(items[i].title)))
+          frame:print(1, cursor, marker("› "), selected_row(clean(items[i].title)))
         else
           frame:print(1, cursor, "  " .. clean(items[i].title))
         end
@@ -273,16 +327,11 @@ local function setup(launcher, workflows, build)
         cursor = cursor + 1
       end
       for _, line in ipairs(detail) do
-        if cursor >= frame.height then
+        if cursor >= bottom then
           break
         end
         frame:print(1, cursor, muted(line))
         cursor = cursor + 1
-      end
-      if ui.field then
-        hint = "Type to filter   Ctrl+R Refresh   Enter Choose   Esc Back"
-      else
-        hint = "↑↓ Select   Enter Choose   Esc Back"
       end
     else
       local rows = {}
@@ -303,32 +352,13 @@ local function setup(launcher, workflows, build)
           wrap("  From " .. mount.source, wide, rows)
         end
       end
-      local visible = math.max(0, frame.height - cursor)
+      local bottom = footer(frame, ui, nil, #rows > frame.height - cursor)
+      local visible = math.max(0, bottom - cursor)
       ui.max_offset = math.max(0, #rows - visible)
       ui.offset = math.min(ui.offset or 0, ui.max_offset)
       for index = 1, math.min(visible, #rows - ui.offset) do
         frame:print(1, cursor + index - 1, rows[ui.offset + index])
       end
-      if ui.view == "inspect" then
-        hint = ui.max_offset > 0 and "↑↓ Scroll   Ctrl+R Refresh   Esc Back" or "Ctrl+R Refresh   Esc Back"
-      elseif ui.view == "input" then
-        hint = "Enter Confirm   Esc Cancel"
-      end
-    end
-    if hint and frame.height > 2 then
-      if ui.view == "menu" and not ui.worker then
-        hint = wide >= 58 and "↑↓ Select   Enter Open   Ctrl+R Refresh   Esc/Ctrl+Q Close"
-          or "Ctrl+R Refresh  Esc/Ctrl+Q Close"
-      else
-        if wide >= #hint + 15 then
-          hint = hint .. "   Ctrl+Q Close"
-        elseif ui.view == "inspect" or (ui.view == "menu" and ui.field) then
-          hint = "Ctrl+R Refresh  Esc Back  Ctrl+Q Close"
-        else
-          hint = "Enter Select  Esc Back  Ctrl+Q Close"
-        end
-      end
-      frame:print(1, frame.height, muted(hint))
     end
   end
 
