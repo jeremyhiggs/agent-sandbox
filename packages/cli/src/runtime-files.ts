@@ -30,7 +30,7 @@ export function copyRuntime(destination: string): void {
         "packages/cli/image/tools/*/pnpm-lock.yaml",
         "packages/herdr/*/main.js",
         "packages/herdr/*/mod.json",
-        "skills/*/SKILL.md",
+        "skills/agent-sandbox/SKILL.md",
       ],
       { cwd: ROOT },
     ),

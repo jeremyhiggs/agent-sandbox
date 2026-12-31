@@ -104,8 +104,17 @@ Both the smoke test and capture use the same approval path.
 
 On Linux use the base image in the private Podman store. On Apple silicon
 Macs use the base image in Apple Container. Use Rex Server 1.1 (preview 4 or
-later) and Google Chrome on the host. For another Chrome binary, set
-`REX_CAPTURE_CHROME` to its path.
+later). Run `mise install` for Node.js, FFmpeg with libx264 and ffprobe.
+
+Put Chromium or Chrome on PATH. The recorder tries `chromium` and
+`chromium-browser` before `google-chrome`, `google-chrome-stable` and `chrome`.
+Set `REX_CAPTURE_CHROMIUM` to a command or path to override the search.
+It takes precedence over `REX_CAPTURE_CHROME`. A missing browser or invalid
+override stops capture before Rex starts. On macOS the recorder follows
+symlinks into the app bundle. For Chrome outside PATH, run
+`export REX_CAPTURE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
+Use `REX_CAPTURE_FFMPEG` to select another FFmpeg executable.
+See the [Rex capture skill](../skills/rex-block-capture/SKILL.md) for the recorder API.
 
 ```sh
 # Linux
@@ -115,13 +124,30 @@ scripts/podman-security.sh rex-capture
 mise run capture:rex
 ```
 
-Each command starts a separate Rex server and runs the workflow at desktop
-and iPhone viewport sizes. It saves PNGs and WebM recordings under
-`.artifacts/rex-control-capture-*/`. Chrome renders the live block output
-and checks that each video plays at the requested size. The capture shows
-the block in a browser viewport. It needs no screen recording permissions.
-The mount inspector runs on Linux. Both paths exercise launch, stop,
-restart, and focus after closing the block.
+Each command starts a private Rex server. The browser measures a 1280 × 800 desktop
+viewport and a 430 × 932 mobile viewport. The task resizes the terminal and
+block to fit each grid, sends keys to Rex and renders its HTML in the browser.
+This needs no screen recording permission.
+
+Find the PNGs and silent MP4s under `.artifacts/rex-control-capture-*/`.
+The task checks the dimensions, decodes each video and verifies that the
+terminal accepts input after the block closes. Both layouts cover Shell
+launch, stop confirmation and restart. Linux also covers mount inspection.
+
+For a native Mac recording, use an unlocked Apple silicon Mac with Rex.app
+in `/Applications`. You need the current base image in Apple Container,
+FFmpeg with libx264, and the Peekaboo CLI. Open the signed Peekaboo.app
+with Screen Recording and Accessibility access. Run one capture at a time.
+
+```sh
+mise run capture:rex:native
+```
+
+The task copies Rex.app into a temporary profile and checks its connection
+to a private Unix socket. Leave the demo window open while Peekaboo records
+it. The task checks the Shell guest settings, stop, restart and terminal
+focus. It saves five PNGs and an MP4 under `.artifacts/rex-native-*/`.
+Review the window contents before sharing.
 
 Run `mise run test:register:rex` with Rex Server 1.1 (preview 4 or later) to
 check real registration and reload on a disposable server. It checks the

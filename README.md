@@ -56,7 +56,7 @@ The Agent Sandbox custom block UI requires Rex Server 1.1 (preview 4 or later).
 Choose **Agent Sandbox…** or run `agent-sandbox ui`
 from a host terminal to launch, start, stop or inspect a sandbox.
 New sandboxes use guest-only login and leave nested containers off.
-[Rex block setup](docs/usage.md#rex-supervision) · [Amber setup](docs/usage.md#amber-registration) · [Record the block](docs/verification.md#capture-the-rex-block)
+[Rex block setup](docs/usage.md#rex-supervision) · [Amber setup](docs/usage.md#amber-registration) · [Browser and native capture tasks](docs/verification.md#capture-the-rex-block) · [Rex capture skill](skills/rex-block-capture/SKILL.md)
 
 In Herdr, open **Launch Agent Sandbox…**. From the CLI, select the integration
 with `--rex` or `--herdr`. [Herdr palette guide](docs/usage.md#command-palettes)

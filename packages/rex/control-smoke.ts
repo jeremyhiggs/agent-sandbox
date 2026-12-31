@@ -18,12 +18,18 @@ import {
   requireSmokeImage,
   smokeGuest,
 } from "../../scripts/smoke-preflight.ts";
+import {
+  findBrowser,
+  recordViewport,
+} from "../../skills/rex-block-capture/scripts/record-rex-viewport.mjs";
 import { BUILD_ARTIFACTS, CLI_ENTRY } from "../cli/src/paths.ts";
-import { recordViewport, type Viewport } from "./record-viewport.ts";
+import { checkEncoder, pngSize, verifyMovie } from "./capture-media.ts";
 import { findRexBinary, rexControlFlavor } from "./session.ts";
 
 const args = new Set(process.argv.slice(2));
 const capture = args.has("--capture");
+const browser = capture ? findBrowser() : undefined;
+if (capture) checkEncoder();
 const amber = args.has("--amber");
 const configOnly = amber && args.has("--config-only");
 const linux = process.platform === "linux";
@@ -156,8 +162,16 @@ try {
       "--shell=none",
       "--json",
       "--",
-      "/bin/sleep",
-      "600",
+      ...(capture
+        ? [
+            "/usr/bin/env",
+            "-i",
+            "PS1=demo $ ",
+            "PATH=/usr/bin:/bin",
+            "/bin/sh",
+            "-i",
+          ]
+        : ["/bin/sleep", "600"]),
     ),
   ).block_ids[0];
   const open = (
@@ -236,7 +250,8 @@ try {
       ),
     );
     return view.windows.some(
-      (window: { focused_block_id: string }) =>
+      (window: { window_id: string; focused_block_id: string }) =>
+        window.window_id === view.active_window_id &&
         window.focused_block_id === block,
     );
   };
@@ -247,6 +262,12 @@ try {
   await shortcut.shown("Manage sandboxes");
   shortcut.press("esc");
   await waitFor("focus after closing the shortcut", () => focused(original));
+
+  type Viewport = {
+    columns: number;
+    rows: number;
+    show: (html: string, still?: string) => Promise<void>;
+  };
 
   async function run(view: Viewport) {
     const name = `sandbox-demo-${randomUUID().slice(0, 8)}`;
@@ -306,11 +327,14 @@ try {
     await manager.shown("Stop Agent Sandbox");
     await manager.select(name);
     await manager.shown(`Stop ${name}?`);
+    await view.show(manager.screen("html"));
     await manager.select("Cancel");
     await manager.shown("Manage sandboxes");
     assert.equal(guest(name)?.state, "running");
 
-    await manager.select("Stop a running sandbox");
+    await manager.highlight("Stop a running sandbox");
+    await view.show(manager.screen("html"));
+    manager.press("enter");
     await manager.shown("Stop Agent Sandbox");
     await manager.select(name);
     await manager.shown(`Stop ${name}?`);
@@ -320,12 +344,15 @@ try {
     await manager.shown(`Stopped sandbox ${name}`);
     assert.equal(guest(name)?.state, "stopped");
 
+    await view.show(manager.screen("html"));
     await manager.select("Start a stopped sandbox");
     await manager.shown("Start Agent Sandbox");
-    await manager.select(name);
+    await manager.highlight(name);
+    await view.show(manager.screen("html"));
+    manager.press("enter");
     await manager.shown(`Started sandbox ${name}`);
     assert.equal(guest(name)?.state, "running");
-    await view.show(manager.screen("html"));
+    await view.show(manager.screen("html"), "restarted");
     manager.press("esc");
     await waitFor("focus to return to the original terminal", () =>
       focused(original),
@@ -346,13 +373,63 @@ try {
         [desktop, 1280, 800],
         ["iphone-viewport", 430, 932],
       ] as const) {
+        const prefix = join(output, layout);
+        const video = prefix + ".mp4";
+        const source = ["-s", session, "-b", original];
+        const terminal = (format: string) =>
+          rex("capture", ...source, "--trim", "--format", format);
         await recordViewport(
-          join(root, layout),
-          join(output, layout),
-          width,
-          height,
-          run,
+          {
+            video,
+            width,
+            height,
+            mobile: width === 430,
+            sessionTitle: "Sandbox demo",
+            blockTitle: "Agent Sandbox",
+            bounds: [0.08, 0.09, 0.84, 0.8],
+            chrome: browser,
+          },
+          async (
+            { columns, rows, originColumns, originRows },
+            render,
+            captureStill,
+          ) => {
+            rex(
+              "block",
+              "call",
+              ...source,
+              "resize",
+              JSON.stringify({ columns: originColumns, rows: originRows }),
+            );
+            rex("send", ...source, "--submit", "printf '\\033[2J\\033[H'");
+            await waitFor(
+              "a clean demo prompt",
+              () => terminal("text").trim() === "demo $",
+            );
+            await render(terminal("html"), false);
+            await delay(650);
+            await run({
+              columns,
+              rows,
+              async show(html, still) {
+                await render(html, true);
+                if (still) {
+                  const file = prefix + "-" + still + ".png";
+                  await captureStill(file);
+                  assert.deepEqual(pngSize(file), [width, height]);
+                }
+                await delay(1100);
+              },
+            });
+            rex("send", ...source, "--submit", "echo ready");
+            await waitFor("terminal output after close", () =>
+              /^ready$/m.test(terminal("text")),
+            );
+            await render(terminal("html"), false);
+            await delay(1200);
+          },
         );
+        verifyMovie(video, width, height);
       }
       console.log(`Live Rex block captures saved in ${output}`);
     } else {

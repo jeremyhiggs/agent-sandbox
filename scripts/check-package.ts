@@ -62,6 +62,7 @@ try {
     ".git",
     ".env",
     "node_modules",
+    "skills/rex-block-capture",
     ".artifacts",
     "packages/cli/src/sandbox.ts",
     ...REX_RESOURCES,

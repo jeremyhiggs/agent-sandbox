@@ -247,7 +247,7 @@ alias = "smoke:rex"
 run = "node packages/rex/smoke.ts"
 
 [tasks."capture:rex"]
-description = "Capture stills and videos from the Agent Sandbox block in isolated Rex"
+description = "Record live Rex HTML at mobile and desktop sizes as PNGs and silent MP4s"
 run = "node packages/rex/control-smoke.ts --capture"
 
 [tasks."capture:rex:native"]
