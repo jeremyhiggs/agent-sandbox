@@ -101,7 +101,9 @@ Remove the Amber entry before switching back to standalone registration.
 
 1. Focus a terminal in your project. Choose **Agent Sandbox…** in the Rex
    command palette, then **Launch a sandbox**. **Program** starts with
-   the active agent or **Shell** if Rex cannot identify a supported agent.
+   the agent Rex reports for that pane. If the pane has no agent, Agent Sandbox
+   checks the other local panes in the same session. It selects **Shell** if
+   it finds no supported agent or more than one distinct agent there.
    Press Enter on **Program** to change it.
 2. **Checkout** uses the Git root of the pane's current directory. Outside
    a checkout it defaults to **None**. **RW** allows edits to files and Git

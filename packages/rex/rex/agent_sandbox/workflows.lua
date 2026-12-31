@@ -1,7 +1,7 @@
 local terminal = "com.superlogical.terminal"
 local back = "__back"
 
-local function focused_process(ctx, server, call)
+local function session_terminals(ctx, server, call)
   if not ctx.session_id then
     return nil
   end
@@ -15,20 +15,47 @@ local function focused_process(ctx, server, call)
       end
     end
   end
-  if not block_id then
-    return nil
+  local listed = call("session.list_blocks", { session_id = ctx.session_id })
+  local origin, others = nil, {}
+  for _, block in ipairs(listed and listed.blocks or {}) do
+    if block.host_id == server.host_id and block.creator_name == terminal then
+      local target = { session_id = ctx.session_id, block_id = block.block_id, args = {} }
+      if block.block_id == block_id then
+        origin = target
+      else
+        others[#others + 1] = target
+      end
+    end
   end
-  local target = { session_id = ctx.session_id, block_id = block_id }
-  local description = call("session.describe_block", target)
-  local block = description and description.block
-  if not block or block.host_id ~= server.host_id or block.creator_name ~= terminal then
-    return nil
+  return origin, others
+end
+
+local function session_program(origin, others, titles, call)
+  local aliases = { ["claude-code"] = "claude", antigravity = "agy" }
+  local program
+  local function read_status(target)
+    local status = call(terminal .. ".program_status", target)
+    for _, record in ipairs(status and status.records or {}) do
+      local app = (record.effective_app or record.app or ""):lower()
+      local id = aliases[app] or app
+      if titles[id] and id ~= "shell" then
+        if program and program ~= id then
+          program = "shell"
+          return
+        end
+        program = id
+      end
+    end
   end
-  target.args = {}
-  local process = call(terminal .. ".process", target)
-  if process and not process.last_exit then
-    return process.foreground
+  if origin then
+    read_status(origin)
   end
+  if not program then
+    for _, target in ipairs(others or {}) do
+      read_status(target)
+    end
+  end
+  return program or "shell"
 end
 
 return function(launcher, api)
@@ -175,15 +202,16 @@ return function(launcher, api)
   end
 
   local function launch(ctx, server)
-    local pane = focused_process(ctx, server, api.call) or {}
+    local origin, others = session_terminals(ctx, server, api.call)
+    local process = origin and api.call(terminal .. ".process", origin)
+    local pane = process and not process.last_exit and process.foreground or {}
     local initial = launch_context(pane.cwd, pane.pid)
     local state = { selected = type(initial.checkout) == "string" and initial or nil }
     local titles = {}
     for _, item in ipairs(initial.programs) do
       titles[item.id] = item.title
     end
-    local detected = (initial.processName or pane.name or ""):lower():gsub("^%-", "")
-    local program = titles[detected] and detected or "shell"
+    local program = session_program(origin, others, titles, api.call)
     local login = program ~= "shell"
     local custom_name, login_file, prompt
     local nested = false

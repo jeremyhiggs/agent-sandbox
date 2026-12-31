@@ -51,7 +51,7 @@ import {
   listRexBlocks,
   openRexControl,
   type RexSession,
-  rexPaneProcess,
+  rexPaneDirectory,
   runInRex,
 } from "../../rex/session.ts";
 import { AGENTS, type Agent } from "../image/packages.ts";
@@ -1746,13 +1746,10 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
       if (options.json) jsonResult(command, data, exitCode);
     };
     if (command === "palette-context") {
-      const pane = options["rex-pid"]
-        ? rexPaneProcess(options["rex-pid"])
+      const directory = options["rex-pid"]
+        ? rexPaneDirectory(options["rex-pid"])
         : undefined;
-      const context = {
-        ...paletteContext(options["mount-git"] ?? pane?.cwd),
-        processName: pane?.name,
-      };
+      const context = paletteContext(options["mount-git"] ?? directory);
       if (!options.json) console.log(JSON.stringify(context));
       respond(context);
       return;

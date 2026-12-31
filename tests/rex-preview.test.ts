@@ -5,14 +5,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { CLI_ENTRY } from "../packages/cli/src/paths.ts";
-import { rexPaneProcess } from "../packages/rex/session.ts";
+import { rexPaneDirectory } from "../packages/rex/session.ts";
 
 test("Rex resolves the local pane process directory and rejects invalid PIDs", () => {
-  const pane = rexPaneProcess(String(process.pid));
-  assert.equal(pane?.cwd, realpathSync(process.cwd()));
-  assert.ok(pane?.name);
-  assert.equal(rexPaneProcess("0"), undefined);
-  assert.equal(rexPaneProcess("1,2"), undefined);
+  assert.equal(
+    rexPaneDirectory(String(process.pid)),
+    realpathSync(process.cwd()),
+  );
+  assert.equal(rexPaneDirectory("0"), undefined);
+  assert.equal(rexPaneDirectory("1,2"), undefined);
 });
 
 if (process.platform === "linux") {

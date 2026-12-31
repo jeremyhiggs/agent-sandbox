@@ -29,13 +29,25 @@ local function input(title, choice, value)
   return { kind = "input", title = title, choice = choice, value = value }
 end
 local pane = { name = "zsh", cwd = "/work/current" }
+local records = {}
 local mock = {
-  call = function(method, _args)
+  call = function(method, args)
     if method == "server.status" then
       return { host_id = "fixture", listeners = { { transport = "unix", endpoint = local_endpoint } } }
-    elseif method == "session.describe_block" then
-      return { block = { host_id = "fixture", creator_name = "com.superlogical.terminal" } }
+    elseif method == "session.list_blocks" then
+      assert(args.session_id == client.session_id)
+      return {
+        blocks = {
+          { block_id = "remote", host_id = "other", creator_name = "com.superlogical.terminal" },
+          { block_id = "other", host_id = "fixture", creator_name = "com.superlogical.terminal" },
+          { block_id = client.block_id, host_id = "fixture", creator_name = "com.superlogical.terminal" },
+        },
+      }
+    elseif method == "com.superlogical.terminal.program_status" then
+      assert(args.session_id == client.session_id and args.block_id ~= "remote")
+      return { records = records[args.block_id] or {} }
     elseif method == "com.superlogical.terminal.process" then
+      assert(args.block_id == client.block_id)
       return { foreground = pane }
     end
     error("Unexpected Rex call: " .. method)
@@ -55,7 +67,6 @@ local mock = {
         checkout = "/work/current"
       end
       return reply({
-        processName = wrapped and "codex" or nil,
         checkout = checkout ~= "/work/stale" and checkout or false,
         name = checkout == "/work/current" and "current-auto"
           or checkout == "/work/other" and "other-auto"
@@ -239,7 +250,7 @@ for name, title in pairs({
   agy = "Antigravity",
   zsh = "Shell",
 }) do
-  pane.name = name
+  records = { [client.block_id] = { { app = name } } }
   invoke("launch", {
     state_step(form, "program", function(items)
       check(items, "program", "value", title)
@@ -253,7 +264,28 @@ for name, title in pairs({
   assert(#mutations() == 0)
 end
 
--- A Mac login wrapper may hide the agent and its folder.
+-- A short task in the pane does not change the session’s agent.
+pane.name = "opencode"
+local function check_program(expected)
+  invoke("launch", {
+    state_step(form, back, function(items)
+      check(items, "program", "value", expected)
+      check(items, "checkout", "detail", "Read/write: /work/current")
+    end),
+  })
+end
+records = {}
+check_program("Shell")
+records.other = { { app = "codex" }, { app = "codex" } }
+check_program("Codex")
+records[client.block_id] = { { app = "wrapper", effective_app = "claude-code" } }
+check_program("Claude Code")
+records[client.block_id] = {}
+records.other[2] = { app = "claude-code" }
+check_program("Shell")
+
+-- A Mac login wrapper may hide the folder.
+records = { [client.block_id] = { { app = "codex" } } }
 pane = { name = "login", pid = 1234 }
 invoke("launch", {
 
@@ -268,6 +300,7 @@ invoke("launch", {
 })
 local argv = launch_args()
 assert(option(argv, "--agent=") == "codex")
+records = {}
 pane = { name = "zsh", cwd = "/work/current" }
 assert(has_flag(argv, "--use-host-login") and option(argv, "--mount-git=") == "/work/current")
 assert(has_flag(argv, "--no-nested-containers"))

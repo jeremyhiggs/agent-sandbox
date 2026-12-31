@@ -1,19 +1,12 @@
 import { execFileSync } from "node:child_process";
-import {
-  accessSync,
-  constants,
-  readFileSync,
-  readlinkSync,
-  statSync,
-} from "node:fs";
-import { basename } from "node:path";
+import { accessSync, constants, readlinkSync, statSync } from "node:fs";
 import { executable, run } from "../../scripts/process.ts";
 
 export type RexSession = { rex_server: string; rex_session: string };
 const REX_CONTROL_FLAVOR = "dev.agent-sandbox.control";
 
 // On a Mac, Rex may see only the login process and miss the pane’s folder.
-export function rexPaneProcess(pid: string) {
+export function rexPaneDirectory(pid: string) {
   if (!/^[1-9]\d*$/.test(pid)) return;
   const read = (file: string, ...args: string[]) =>
     execFileSync(file, args, {
@@ -25,10 +18,7 @@ export function rexPaneProcess(pid: string) {
     if (process.platform === "linux") {
       const dir = `/proc/${pid}`;
       if (statSync(dir).uid !== process.getuid?.()) return;
-      return {
-        name: readFileSync(dir + "/comm", "utf8").trim(),
-        cwd: readlinkSync(dir + "/cwd"),
-      };
+      return readlinkSync(dir + "/cwd");
     }
     if (process.platform !== "darwin") return;
     const info = (id: string) =>
@@ -44,13 +34,12 @@ export function rexPaneProcess(pid: string) {
       pid = child;
     }
     if (!proc || Number(proc[1]) !== process.getuid?.()) return;
-    const name = basename(proc[3]).replace(/^-/, "");
     const cwd = read("/usr/sbin/lsof", "-a", "-p", pid, "-d", "cwd", "-F0n")
       .split("\0")
       .find((field) => field.startsWith("n/"))
       ?.slice(1);
     // Avoid mounting a different directory if lsof escaped part of its name.
-    return { name, cwd: cwd && !/[\\^]/.test(cwd) ? cwd : undefined };
+    return cwd && !/[\\^]/.test(cwd) ? cwd : undefined;
   } catch {
     return undefined;
   }
