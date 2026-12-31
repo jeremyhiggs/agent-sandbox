@@ -100,8 +100,11 @@ Remove the Amber entry before switching back to standalone registration.
 ### Launch from a terminal pane
 
 1. Focus a terminal in your project. Choose **Agent Sandbox…** in the Rex
-   command palette, then **Launch a sandbox**. Pick **Shell** or an agent.
-2. Review **Checkout**. **RW** grants write access to the checkout and Git
+   command palette, then **Launch a sandbox**. **Program** starts with
+   the active agent or **Shell** if Rex cannot identify a supported agent.
+   Press Enter on **Program** to change it.
+2. **Checkout** uses the Git root of the pane's current directory. Outside
+   a checkout it defaults to **None**. **RW** allows edits to files and Git
    metadata. Choose **None**, enter a path or choose another project.
 3. Check **Host login in agent**. It starts on for agents. Turn it off to
    sign in inside the guest. For Claude Code or OpenCode, supply a
@@ -109,7 +112,7 @@ Remove the Amber entry before switching back to standalone registration.
 4. Edit the [settings](#configuration) you need. Choose **Launch sandbox**,
    then open the named session in Rex. The first run builds the image if needed.
 
-For a guest without host shares, choose **Shell**, set **Checkout** to **None**
+For a guest without host shares, set **Program** to **Shell** and **Checkout** to **None**
 and leave **Sharing and ports** at its defaults.
 
 ### Keyboard shortcuts

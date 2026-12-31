@@ -28,6 +28,7 @@ end
 local function input(title, choice, value)
   return { kind = "input", title = title, choice = choice, value = value }
 end
+local pane = { name = "zsh", cwd = "/work/current" }
 local mock = {
   call = function(method, _args)
     if method == "server.status" then
@@ -35,7 +36,7 @@ local mock = {
     elseif method == "session.describe_block" then
       return { block = { host_id = "fixture", creator_name = "com.superlogical.terminal" } }
     elseif method == "com.superlogical.terminal.process" then
-      return { foreground = { cwd = "/work/current" } }
+      return { foreground = pane }
     end
     error("Unexpected Rex call: " .. method)
   end,
@@ -49,7 +50,12 @@ local mock = {
     calls[#calls + 1] = { unpack(argv) }
     if argv[2] == "palette-context" then
       local checkout = option(argv, "--mount-git=")
+      local wrapped = option(argv, "--rex-pid=") == "1234"
+      if wrapped then
+        checkout = "/work/current"
+      end
       return reply({
+        processName = wrapped and "codex" or nil,
         checkout = checkout ~= "/work/stale" and checkout or false,
         name = checkout == "/work/current" and "current-auto"
           or checkout == "/work/other" and "other-auto"
@@ -61,6 +67,7 @@ local mock = {
           { id = "codex", title = "Codex" },
           { id = "claude", title = "Claude Code" },
           { id = "opencode", title = "OpenCode" },
+          { id = "agy", title = "Antigravity" },
         },
       })
     elseif argv[2] == "palette-checkouts" then
@@ -138,8 +145,7 @@ local function mutations()
   end
   return result
 end
-local programs = "Launch Agent Sandbox: Program"
-local codex = "Launch Codex"
+local form = "Launch sandbox"
 local first = "Checkout"
 local back = "__back"
 local root_back = "Back"
@@ -170,13 +176,12 @@ local function launch_args()
   return mutations()[1]
 end
 -- Back leaves the launch flow without creating a sandbox.
-invoke("launch", { pick(programs, back, root_back) })
+invoke("launch", { pick(form, back, root_back) })
 assert(#mutations() == 0)
 
 -- Refresh keeps the search root, then Back returns to the launch options.
 invoke("launch", {
-  pick(programs, "shell", root_back),
-  pick("Launch Shell", "checkout", "Back"),
+  pick(form, "checkout", "Back"),
   pick(first, "load", "Back"),
   pick("Choose project", "refresh", "Back"),
   pick("Choose project", "root", "Back"),
@@ -184,7 +189,7 @@ invoke("launch", {
   pick("Choose project", "refresh", "Back"),
   pick("Choose project", back, "Back"),
   pick(first, back, "Back"),
-  pick("Launch Shell", nil, "Back"),
+  pick(form, nil, "Back"),
 })
 assert(calls[2][2] == "palette-checkouts" and calls[2][4] == nil)
 assert(calls[3][4] == "--refresh" and calls[3][5] == nil)
@@ -194,8 +199,7 @@ assert(#mutations() == 0)
 
 -- A failed refresh or folder change leaves the current list and root intact.
 invoke("launch", {
-  pick(programs, "shell", root_back),
-  pick("Launch Shell", "checkout", "Back"),
+  pick(form, "checkout", "Back"),
   pick(first, "load", "Back"),
   state_step("Choose project", "refresh", function()
     fail_discovery = true
@@ -211,28 +215,50 @@ invoke("launch", {
   end),
   pick("Choose project", back, "Back"),
   pick(first, back, "Back"),
-  pick("Launch Shell", nil, "Back"),
+  pick(form, nil, "Back"),
 })
 assert(calls[4][4] == "--project-root=/work" and calls[5][4] == "--refresh")
 assert(#mutations() == 0)
 
 -- Stale checkout selection never launches a sandbox.
 invoke("launch", {
-  pick(programs, "shell", root_back),
-  pick("Launch Shell", "checkout", "Back"),
+  pick(form, "checkout", "Back"),
   pick(first, "load", "Back"),
   pick("Choose project", "/work/stale", "Back"),
   pick("Checkout unavailable — choose another or refresh", "refresh", "Back"),
   pick("Choose project", back, "Back"),
   pick(first, back, "Back"),
-  pick("Launch Shell", nil, "Back"),
+  pick(form, nil, "Back"),
 })
 assert(#mutations() == 0)
 
--- Share the current checkout and host login by default.
+for name, title in pairs({
+  codex = "Codex",
+  claude = "Claude Code",
+  opencode = "OpenCode",
+  agy = "Antigravity",
+  zsh = "Shell",
+}) do
+  pane.name = name
+  invoke("launch", {
+    state_step(form, "program", function(items)
+      check(items, "program", "value", title)
+      check(items, "checkout", "detail", "Read/write: /work/current")
+    end),
+    pick("Program", back),
+    state_step(form, back, function(items)
+      check(items, "program", "value", title)
+    end),
+  })
+  assert(#mutations() == 0)
+end
+
+-- A Mac login wrapper may hide the agent and its folder.
+pane = { name = "login", pid = 1234 }
 invoke("launch", {
-  pick(programs, "codex", "Back"),
-  state_step(codex, "launch", function(items)
+
+  state_step(form, "launch", function(items)
+    check(items, "program", "value", "Codex")
     check(items, "login", "value", "Enabled")
     check(items, "nested", "value", "Disabled")
     check(items, "checkout", "detail", "Read/write: /work/current")
@@ -241,15 +267,18 @@ invoke("launch", {
   end),
 })
 local argv = launch_args()
+assert(option(argv, "--agent=") == "codex")
+pane = { name = "zsh", cwd = "/work/current" }
 assert(has_flag(argv, "--use-host-login") and option(argv, "--mount-git=") == "/work/current")
 assert(has_flag(argv, "--no-nested-containers"))
 invoke("launch", {
-  pick(programs, "codex"),
-  pick(codex, "login"),
-  pick(codex, "checkout"),
+  pick(form, "program"),
+  pick("Program", "codex"),
+  pick(form, "login"),
+  pick(form, "checkout"),
   pick(first, "none"),
-  pick(codex, "nested"),
-  state_step(codex, "launch", function(items)
+  pick(form, "nested"),
+  state_step(form, "launch", function(items)
     check(items, "login", "value", "Disabled")
     check(items, "nested", "value", "Enabled")
     check(items, "checkout", "value", "None")
@@ -260,22 +289,23 @@ assert(not has_flag(argv, "--use-host-login") and not option(argv, "--mount-git=
 assert(not has_flag(argv, "--no-nested-containers"))
 -- Save changes, return to the menu, and choose the shared project.
 invoke("launch", {
-  pick(programs, "codex"),
-  pick(codex, "name"),
+  pick(form, "program"),
+  pick("Program", "codex"),
+  pick(form, "name"),
   input("Sandbox name", "sample-review", "current-auto"),
-  state_step(codex, "prompt", function(items)
+  state_step(form, "prompt", function(items)
     check(items, "name", "value", "sample-review")
   end),
   input("Initial prompt (optional)", "Review code"),
-  pick(codex, "checkout"),
+  pick(form, "checkout"),
   pick(first, "load"),
   pick("Choose project", "/work/other"),
-  state_step(codex, "login", function(items)
+  state_step(form, "login", function(items)
     check(items, "name", "value", "sample-review")
     check(items, "prompt", "value", "Review code")
     check(items, "checkout", "detail", "Read/write: /work/other")
   end),
-  state_step(codex, "launch", function(items)
+  state_step(form, "launch", function(items)
     check(items, "login", "value", "Disabled")
   end),
 })
@@ -288,25 +318,28 @@ assert(
 )
 -- Claude needs an explicit login file; cancellation returns to launch and does nothing.
 invoke("launch", {
-  pick(programs, "claude"),
-  pick("Launch Claude Code", "launch"),
+  pick(form, "program"),
+  pick("Program", "claude"),
+  pick(form, "launch"),
   input("Claude setup-token file", nil),
-  pick("Launch Claude Code", nil),
+  pick(form, nil),
 })
 assert(#mutations() == 0)
 invoke("launch", {
-  pick(programs, "claude"),
-  pick("Launch Claude Code", "launch"),
+  pick(form, "program"),
+  pick("Program", "claude"),
+  pick(form, "launch"),
   input("Claude setup-token file", "/fixture/token"),
 })
 argv = launch_args()
 assert(has_flag(argv, "--use-host-login") and option(argv, "--login-file=") == "/fixture/token")
--- Back from an agent to Shell must clear host login.
+-- Switching to Shell clears host login.
 invoke("launch", {
-  pick(programs, "codex"),
-  pick(codex, "__back"),
-  pick(programs, "shell"),
-  pick("Launch Shell", "launch"),
+  pick(form, "program"),
+  pick("Program", "codex"),
+  pick(form, "program"),
+  pick("Program", "shell"),
+  pick(form, "launch"),
 })
 argv = launch_args()
 assert(
@@ -317,12 +350,13 @@ assert(
 
 -- Enabling host login again must not reuse a file cleared on disable.
 invoke("launch", {
-  pick(programs, "claude"),
-  pick("Launch Claude Code", "login_file"),
+  pick(form, "program"),
+  pick("Program", "claude"),
+  pick(form, "login_file"),
   input("Claude setup-token file", "/fixture/old"),
-  pick("Launch Claude Code", "login"),
-  pick("Launch Claude Code", "login"),
-  pick("Launch Claude Code", "launch"),
+  pick(form, "login"),
+  pick(form, "login"),
+  pick(form, "launch"),
   input("Claude setup-token file", "/fixture/new"),
 })
 argv = launch_args()
@@ -330,12 +364,13 @@ assert(option(argv, "--login-file=") == "/fixture/new")
 
 -- Changing agents discards the old credential file.
 invoke("launch", {
-  pick(programs, "claude"),
-  pick("Launch Claude Code", "login_file"),
+  pick(form, "program"),
+  pick("Program", "claude"),
+  pick(form, "login_file"),
   input("Claude setup-token file", "/fixture/old"),
-  pick("Launch Claude Code", back),
-  pick(programs, "opencode"),
-  pick("Launch OpenCode", "launch"),
+  pick(form, "program"),
+  pick("Program", "opencode"),
+  pick(form, "launch"),
   input("OpenCode credential export file", "/fixture/export"),
 })
 argv = launch_args()
@@ -348,15 +383,14 @@ for _, scenario in ipairs({
   { id = "none", name = "current-auto" },
 }) do
   invoke("launch", {
-    pick(programs, "shell"),
-    pick("Launch Shell", "checkout"),
+    pick(form, "checkout"),
     pick(first, "load"),
     pick("Choose project", "/work/other"),
-    state_step("Launch Shell", "checkout", function(items)
+    state_step(form, "checkout", function(items)
       check(items, "name", "value", "other-auto")
     end),
     pick(first, scenario.id),
-    pick("Launch Shell", "launch"),
+    pick(form, "launch"),
   })
   argv = launch_args()
   assert(option(argv, "--name=") == scenario.name and option(argv, "--mount-git=") == scenario.checkout)
@@ -364,12 +398,13 @@ end
 
 -- A blank prompt clears the prior text and stays out of launch arguments.
 invoke("launch", {
-  pick(programs, "codex"),
-  pick(codex, "prompt"),
+  pick(form, "program"),
+  pick("Program", "codex"),
+  pick(form, "prompt"),
   input("Initial prompt (optional)", "Review code"),
-  pick(codex, "prompt"),
+  pick(form, "prompt"),
   input("Initial prompt (optional)", "  ", "Review code"),
-  state_step(codex, "launch", function(items)
+  state_step(form, "launch", function(items)
     check(items, "prompt", "value", "")
   end),
 })
@@ -378,22 +413,21 @@ assert(option(argv, "--prompt=") == nil)
 
 -- Clear a saved login file, then require a new one to launch.
 invoke("launch", {
-  pick(programs, "claude"),
-  pick("Launch Claude Code", "login_file"),
+  pick(form, "program"),
+  pick("Program", "claude"),
+  pick(form, "login_file"),
   input("Claude setup-token file", "/fixture/old"),
-  pick("Launch Claude Code", "login_file"),
+  pick(form, "login_file"),
   input("Claude setup-token file", "  ", "/fixture/old"),
-  pick("Launch Claude Code", "launch"),
+  pick(form, "launch"),
   input("Claude setup-token file", "/fixture/new"),
 })
 argv = launch_args()
 assert(option(argv, "--login-file=") == "/fixture/new")
 
-local shell, git, resources, sharing =
-  "Launch Shell", "Git commit identity", "Resources and startup", "Sharing and ports"
+local git, resources, sharing = "Git commit identity", "Resources and startup", "Sharing and ports"
 invoke("launch", {
-  pick(programs, "shell"),
-  pick(shell, "git"),
+  pick(form, "git"),
   state_step(git, "git-name", function(items)
     check(items, "git-name", "detail", "Author: Author   Committer: Committer")
   end),
@@ -401,7 +435,7 @@ invoke("launch", {
   pick(git, "git-email"),
   input("Git email", "test@example.invalid"),
   pick(git, back),
-  pick(shell, "resources"),
+  pick(form, "resources"),
   state_step(resources, "cpus", function(items)
     check(items, "cpus", "value", "4")
     check(items, "memory", "value", "4G")
@@ -425,7 +459,7 @@ invoke("launch", {
   input("Custom command", "two words"),
   pick("Custom command", back),
   pick(resources, back),
-  pick(shell, "sharing"),
+  pick(form, "sharing"),
   pick(sharing, "mount-skills"),
   pick(sharing, "home"),
   input("Host home", "/fixture/other"),
@@ -445,7 +479,7 @@ invoke("launch", {
   input("Directory mounts", "", "/tmp/in:/data:ro"),
   pick("Directory mounts", back),
   pick(sharing, back),
-  pick(shell, "launch"),
+  pick(form, "launch"),
 })
 argv = launch_args()
 for _, flag in ipairs({
@@ -470,20 +504,19 @@ assert(not has_flag(argv, "--volume=/tmp/in:/data:ro"))
 assert(argv[#argv - 2] == "--exec" and argv[#argv - 1] == "echo" and argv[#argv] == "two words")
 
 invoke("launch", {
-  pick(programs, "shell"),
-  pick(shell, "resources"),
+  pick(form, "resources"),
   pick(resources, "cpus"),
   input("CPUs", "2"),
   pick(resources, "cpus"),
   input("CPUs", "", "2"),
   pick(resources, back),
-  pick(shell, "checkout"),
+  pick(form, "checkout"),
   pick(first, "none"),
-  pick(shell, "git"),
+  pick(form, "git"),
   state_step(git, back, function(items)
     check(items, "git-name", "value", "Unset")
   end),
-  pick(shell, "launch"),
+  pick(form, "launch"),
 })
 argv = launch_args()
 assert(not option(argv, "--cpus=") and not option(argv, "--git-name=") and not option(argv, "--dns="))

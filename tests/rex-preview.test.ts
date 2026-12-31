@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { CLI_ENTRY } from "../packages/cli/src/paths.ts";
+import { rexPaneProcess } from "../packages/rex/session.ts";
+
+test("Rex resolves the local pane process directory and rejects invalid PIDs", () => {
+  const pane = rexPaneProcess(String(process.pid));
+  assert.equal(pane?.cwd, realpathSync(process.cwd()));
+  assert.ok(pane?.name);
+  assert.equal(rexPaneProcess("0"), undefined);
+  assert.equal(rexPaneProcess("1,2"), undefined);
+});
 
 if (process.platform === "linux") {
   test("Rex inspector reports only the selected managed sandbox and its actual mounts", () => {

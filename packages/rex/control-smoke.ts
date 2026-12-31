@@ -210,7 +210,7 @@ try {
       }
     };
     const highlight = async (label: string) => {
-      for (let move = 0; move < 10; move++) {
+      for (let move = 0; move < 15; move++) {
         if (screen().includes("› " + label)) {
           return;
         }
@@ -265,7 +265,7 @@ try {
   };
   const shortcut = open(session, openAction("launch"));
   shortcut.resize(100, 24);
-  await shortcut.shown("Launch Agent Sandbox: Program");
+  await shortcut.shown("Sandbox name");
   shortcut.press("esc");
   await shortcut.shown("Manage sandboxes");
   shortcut.press("esc");
@@ -273,9 +273,10 @@ try {
 
   const cancel = open(session, openAction("launch"));
   cancel.resize(100, 24);
-  await cancel.shown("Launch Agent Sandbox: Program");
-  await cancel.select("Shell");
-  await cancel.shown("Launch Shell");
+  await cancel.shown("Sandbox name");
+  await cancel.select("Program");
+  await cancel.select("Codex");
+  await cancel.shown("Host login in agent");
   await cancel.select("Resources and startup");
   await cancel.shown("Delete on stop");
   await cancel.select("CPUs");
@@ -286,9 +287,9 @@ try {
   await cancel.select("Git commit identity");
   await cancel.shown("Email");
   cancel.press("esc");
-  await cancel.shown("Launch Shell");
-  cancel.press("esc");
-  await cancel.shown("Launch Agent Sandbox: Program");
+  await cancel.shown("Host login in agent");
+  await cancel.select("Program");
+  await cancel.shown("Claude Code");
   cancel.press("ctrl+q");
   await waitFor("focus after Ctrl+Q", () => focused(original));
 
@@ -309,15 +310,12 @@ try {
     await waitFor("focus in Agent Sandbox", () => focused(manager.block));
     await view.show(manager.screen("html"), "menu");
     await manager.select("Launch a sandbox");
-    await manager.shown("Launch Agent Sandbox: Program");
-    await manager.highlight("Shell");
-    await view.show(manager.screen("html"));
-    manager.press("enter");
-    await manager.shown("Launch Shell");
+    await manager.shown("Sandbox name");
+    assert.match(manager.screen(), /Program +Shell/);
     await manager.select("Checkout");
     await manager.shown("None");
     await manager.select("None");
-    await manager.shown("Launch Shell");
+    await manager.shown("Sandbox name");
     await manager.select("Sandbox name");
     await manager.shown("Sandbox name");
     manager.press("ctrl+a", "ctrl+k", ...name, "enter");

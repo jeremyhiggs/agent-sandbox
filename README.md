@@ -39,8 +39,9 @@ Rex host. The launcher needs the files beside it to build and run images.
 | [Herdr](docs/usage.md#herdr)                       | **Launch Agent Sandbox…**                 | Choose at launch                    | Off           | On                |
 | [Terminal](docs/usage.md#create-and-use-a-sandbox) | `agent-sandbox run --name work`           | None                                | Off           | On                |
 
-In Rex, select **Shell** and set **Checkout** to **None** for a first run
-without host files. Review the settings and choose **Launch sandbox**.
+Rex starts with the active agent and the Git checkout in the focused pane.
+To work without host files, set **Program** to **Shell** and **Checkout**
+to **None**. Review the settings and choose **Launch sandbox**.
 Select **Git commit identity** to check the author and committer.
 
 **A writable checkout lets the guest change your host files and Git history.**

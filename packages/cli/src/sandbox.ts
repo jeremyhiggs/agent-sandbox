@@ -51,6 +51,7 @@ import {
   listRexBlocks,
   openRexControl,
   type RexSession,
+  rexPaneProcess,
   runInRex,
 } from "../../rex/session.ts";
 import { AGENTS, type Agent } from "../image/packages.ts";
@@ -1270,6 +1271,7 @@ const optionsSpec = {
   image: textOption,
   "mount-git": textOption,
   "project-root": textOption,
+  "rex-pid": textOption,
   "development-root": textOption,
   "git-name": textOption,
   "git-email": textOption,
@@ -1405,6 +1407,12 @@ export function parseInvocation(input: string[]) {
   const launch = ["run", "start", "shell"].includes(command);
   const info = ["help", "skill", "version"].includes(command);
   const creation = command === "run" || info;
+  if (
+    options["rex-pid"] !== undefined &&
+    (command !== "palette-context" ||
+      process.env.AGENT_SANDBOX_REX_PREVIEW !== "1")
+  )
+    throw new Error("--rex-pid requires a Rex palette context");
   if (options["development-root"] !== undefined) {
     if (
       command !== "run" ||
@@ -1738,7 +1746,13 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
       if (options.json) jsonResult(command, data, exitCode);
     };
     if (command === "palette-context") {
-      const context = paletteContext(options["mount-git"]);
+      const pane = options["rex-pid"]
+        ? rexPaneProcess(options["rex-pid"])
+        : undefined;
+      const context = {
+        ...paletteContext(options["mount-git"] ?? pane?.cwd),
+        processName: pane?.name,
+      };
       if (!options.json) console.log(JSON.stringify(context));
       respond(context);
       return;

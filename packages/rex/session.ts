@@ -1,8 +1,60 @@
-import { accessSync, constants } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  accessSync,
+  constants,
+  readFileSync,
+  readlinkSync,
+  statSync,
+} from "node:fs";
+import { basename } from "node:path";
 import { executable, run } from "../../scripts/process.ts";
 
 export type RexSession = { rex_server: string; rex_session: string };
 const REX_CONTROL_FLAVOR = "dev.agent-sandbox.control";
+
+// On a Mac, Rex may see only the login process and miss the pane’s folder.
+export function rexPaneProcess(pid: string) {
+  if (!/^[1-9]\d*$/.test(pid)) return;
+  const read = (file: string, ...args: string[]) =>
+    execFileSync(file, args, {
+      encoding: "utf8",
+      timeout: 1500,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  try {
+    if (process.platform === "linux") {
+      const dir = `/proc/${pid}`;
+      if (statSync(dir).uid !== process.getuid?.()) return;
+      return {
+        name: readFileSync(dir + "/comm", "utf8").trim(),
+        cwd: readlinkSync(dir + "/cwd"),
+      };
+    }
+    if (process.platform !== "darwin") return;
+    const info = (id: string) =>
+      read("/bin/ps", "-p", id, "-o", "uid=,ppid=,comm=")
+        .trim()
+        .match(/^(\d+)\s+(\d+)\s+(.+)$/);
+    let proc = info(pid);
+    if (proc?.[1] === "0" && proc[3] === "/usr/bin/login") {
+      const child = read("/usr/bin/pgrep", "-P", pid).trim();
+      if (!/^[1-9]\d*$/.test(child)) return;
+      proc = info(child);
+      if (proc?.[2] !== pid) return;
+      pid = child;
+    }
+    if (!proc || Number(proc[1]) !== process.getuid?.()) return;
+    const name = basename(proc[3]).replace(/^-/, "");
+    const cwd = read("/usr/sbin/lsof", "-a", "-p", pid, "-d", "cwd", "-F0n")
+      .split("\0")
+      .find((field) => field.startsWith("n/"))
+      ?.slice(1);
+    // Avoid mounting a different directory if lsof escaped part of its name.
+    return { name, cwd: cwd && !/[\\^]/.test(cwd) ? cwd : undefined };
+  } catch {
+    return undefined;
+  }
+}
 
 export function localRexPeer(
   status: {

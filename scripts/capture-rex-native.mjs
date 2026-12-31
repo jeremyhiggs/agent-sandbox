@@ -275,7 +275,7 @@ try {
     console.log(s);
   };
   const highlight = async (s) => {
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 15; i++) {
       if (screen().includes("› " + s)) return;
       press("down");
       await delay(110);
@@ -349,15 +349,12 @@ try {
   await delay(1900);
   assert.equal(record.exitCode, null);
   await select("Launch a sandbox");
-  await shown("Launch Agent Sandbox: Program");
-  await highlight("Shell");
-  await delay(1300);
-  press("enter");
-  await shown("Launch Shell");
+  await shown("Sandbox name");
+  assert.match(screen(), /Program +Shell/);
   await select("Checkout");
   await shown("None");
   await select("None");
-  await shown("Launch Shell");
+  await shown("Sandbox name");
   await select("Sandbox name");
   await delay(300);
   press("ctrl+a", "ctrl+k", ...name, "enter");

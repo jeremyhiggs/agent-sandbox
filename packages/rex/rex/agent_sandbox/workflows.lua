@@ -1,7 +1,7 @@
 local terminal = "com.superlogical.terminal"
 local back = "__back"
 
-local function focused_directory(ctx, server, call)
+local function focused_process(ctx, server, call)
   if not ctx.session_id then
     return nil
   end
@@ -26,7 +26,9 @@ local function focused_directory(ctx, server, call)
   end
   target.args = {}
   local process = call(terminal .. ".process", target)
-  return process and process.foreground and process.foreground.cwd
+  if process and not process.last_exit then
+    return process.foreground
+  end
 end
 
 return function(launcher, api)
@@ -58,10 +60,12 @@ return function(launcher, api)
     return answer(api.pick({ title = title, placeholder = placeholder, items = choices }))
   end
 
-  local function launch_context(path)
+  local function launch_context(path, pid)
     local context_args = { launcher, "palette-context", "--json" }
-    if path then
+    if path and path ~= "" then
       context_args[#context_args + 1] = "--mount-git=" .. path
+    elseif pid then
+      context_args[#context_args + 1] = "--rex-pid=" .. tostring(pid)
     end
     return request(context_args, 10)
   end
@@ -171,9 +175,17 @@ return function(launcher, api)
   end
 
   local function launch(ctx, server)
-    local initial = launch_context(focused_directory(ctx, server, api.call))
+    local pane = focused_process(ctx, server, api.call) or {}
+    local initial = launch_context(pane.cwd, pane.pid)
     local state = { selected = type(initial.checkout) == "string" and initial or nil }
-    local program, program_title, custom_name, login, login_file, prompt, previous_program
+    local titles = {}
+    for _, item in ipairs(initial.programs) do
+      titles[item.id] = item.title
+    end
+    local detected = (initial.processName or pane.name or ""):lower():gsub("^%-", "")
+    local program = titles[detected] and detected or "shell"
+    local login = program ~= "shell"
+    local custom_name, login_file, prompt
     local nested = false
     local options, ports, volumes, command = {}, {}, {}, {}
     local defaults = initial.defaults
@@ -375,30 +387,10 @@ return function(launcher, api)
       return request(argv, 300)
     end
     while true do
-      if not program then
-        program = pick("Launch Agent Sandbox: Program", initial.programs, "Back")
-        if not program then
-          return
-        end
-        if program == back then
-          return
-        end
-        if program ~= previous_program then
-          login, login_file = program ~= "shell", nil
-          options["mount-codex-auth"] = nil
-          command = {}
-          previous_program = program
-        end
-        for _, item in ipairs(initial.programs) do
-          if item.id == program then
-            program_title = item.title
-            break
-          end
-        end
-      end
       local path = state.selected and state.selected.checkout
       local access = path and ("Read/write: " .. path) or nil
       local items = {
+        { id = "program", title = "Program", value = titles[program] },
         {
           id = "checkout",
           title = "Checkout",
@@ -464,12 +456,16 @@ return function(launcher, api)
         summary[#summary + 1] = "Read-only host Codex login"
       end
       items[#items + 1] = { id = "launch", title = "Launch sandbox", detail = table.concat(summary, " · ") }
-      local choice = pick("Launch " .. program_title, items, "Back")
-      if not choice then
+      local choice = pick("Launch sandbox", items, "Back")
+      if not choice or choice == back then
         return
-      end
-      if choice == back then
-        program = nil
+      elseif choice == "program" then
+        local selected = pick("Program", initial.programs, "Back")
+        if selected and selected ~= back and selected ~= program then
+          program, login = selected, selected ~= "shell"
+          login_file, prompt, command = nil, nil, {}
+          options["mount-codex-auth"] = nil
+        end
       elseif choice == "launch" then
         if not login or not needs_login_file() or login_file or choose_login_file("Launch") then
           return launch(state.selected)
