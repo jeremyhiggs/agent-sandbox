@@ -37,7 +37,8 @@ local mock = {
   end,
 }
 
-local source = assert(loadfile(rex.args.block))
+local block_path = rex and rex.args and rex.args.block or arg[1] or "rex/agent_sandbox/block.lua"
+local source = assert(loadfile(block_path))
 setfenv(source, setmetatable({ rex = mock }, { __index = _G }))
 source("fixture-launcher", function()
   return {}

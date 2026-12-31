@@ -43,6 +43,15 @@ files until release checks end. Keep user sandboxes, reports and shared caches.
   Vale checks TypeScript, JavaScript, Lua, YAML and TOML comments. Its pinned
   version does not map shell or Swift source to a grammar. Use their own tools.
 
+## Test placement
+
+- Keep Go tests and benchmarks in `*_test.go` files beside the package they
+  exercise. Match the source file's OS and architecture suffixes and
+  `//go:build` constraints. Use the same package for unexported symbols.
+- Group Lua suites by component in `packages/rex/tests/<component>.test.lua`.
+  Keep them outside the Rex and Amber module search paths. Run each suite
+  in a fresh Lua process through `mise run test`.
+
 ## Before pushing or updating a PR
 
 Run the CI checks here before you publish code, config, or tool changes. A green source check does not cover audits or images.

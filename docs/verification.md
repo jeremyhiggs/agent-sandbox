@@ -50,8 +50,12 @@ The full `check` task includes lint and type checks. Vale checks docs and commen
 | Lua scripts (Rex)                                | StyLua       | Lua Language Server       |
 | Swift helper (Mac)                               | swift-format | swift-format and swiftc   |
 
-Use `mise run fmt:lua` or `mise run lint:lua` to run just the Rex Lua checks.
-The lint configuration recognizes the `rex` global provided by the host.
+Run `mise run test:lua` for the Rex unit tests. The standard `mise run test`
+task and CI run each `packages/rex/tests/*.test.lua` suite in a fresh Lua 5.1
+process. These tests use fixtures and need no Rex server.
+
+Use `mise run fmt:lua` to format Lua files. Run `mise run lint:lua` to check
+them. The lint rules allow the `rex` global that the host sets.
 
 pnpm owns the formatting of its generated YAML lockfiles. `lock:check` validates
 the root and all four image profile locks with frozen pnpm installs. Biome lints

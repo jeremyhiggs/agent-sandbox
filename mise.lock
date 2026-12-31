@@ -378,6 +378,10 @@ checksum = "sha256:faeb5886b73b781af423464b431bdcf30aa2c59cda04f9861a7c404b5d176
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/mpg123-1.34.1-h922aec4_0.conda"
 checksum = "sha256:572780838b091eaf1a2a5e30ca43346b4d45482dcf4186e3001a2e5eb26f8c84"
 
+[conda-packages.linux-arm64."ncurses-6.6-h2b6f883_1@c0a10c7ebd82c33a94bf80669094e8e6"]
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/ncurses-6.6-h2b6f883_1.conda"
+checksum = "sha256:d69a04914139627f0a6bfd19412d6c7f1e37edc896af84a6011e07e8bc1e69fa"
+
 [conda-packages.linux-arm64."openh264-2.7.0-h71d5e59_0@c0a10c7ebd82c33a94bf80669094e8e6"]
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/openh264-2.7.0-h71d5e59_0.conda"
 checksum = "sha256:85540877abccb9ab9b07b94644be19af5424a36148f7f66a2ebbaae447134926"
@@ -409,6 +413,10 @@ checksum = "sha256:709a4b8df2753964f7e9f733cfe8b433d52b115981c79d8edba12197c8e47
 [conda-packages.linux-arm64."pulseaudio-client-17.0-hcdf0bd4_5@c0a10c7ebd82c33a94bf80669094e8e6"]
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/pulseaudio-client-17.0-hcdf0bd4_5.conda"
 checksum = "sha256:80da68f3913393edd7b26bff282f3cbe10a0b65627e6364cfa4e22779db7970b"
+
+[conda-packages.linux-arm64."readline-8.3-hc79d7d1_2@c0a10c7ebd82c33a94bf80669094e8e6"]
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/readline-8.3-hc79d7d1_2.conda"
+checksum = "sha256:0799c1e47d1a2a6e1815f555251eb39c4ca8f570ef2597bec7dd3b708f2eddeb"
 
 [conda-packages.linux-arm64."sdl2-2.32.56-h4125222_1@c0a10c7ebd82c33a94bf80669094e8e6"]
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/sdl2-2.32.56-h4125222_1.conda"
@@ -918,6 +926,10 @@ checksum = "sha256:0b0ff174da9faea7d76cbb844cc6bc566a1bb2ab7a03d1d4d2959ea984d24
 url = "https://conda.anaconda.org/conda-forge/linux-64/mpg123-1.34.1-h877a99e_0.conda"
 checksum = "sha256:c7d5853fc24bf4ede2260ad936fb4e3c02e9add2bbc37924da14b4af22a7606c"
 
+[conda-packages.linux-x64."ncurses-6.6-hdb14827_1@5ccb58a007fe5626d5765256a0c18b6f"]
+url = "https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.6-hdb14827_1.conda"
+checksum = "sha256:5d46557214ed184381dafe835b7c94a474a1c3b307a08a250b1ea4779b44ffb3"
+
 [conda-packages.linux-x64."ocl-icd-2.3.4-h7cc23a3_2@5ccb58a007fe5626d5765256a0c18b6f"]
 url = "https://conda.anaconda.org/conda-forge/linux-64/ocl-icd-2.3.4-h7cc23a3_2.conda"
 checksum = "sha256:0a892bc5946c676c21694c3aa4e1a69d4576d43b01e52127a9412ae6f6a2bce8"
@@ -957,6 +969,10 @@ checksum = "sha256:ded4769ea04c2117fec3351fb19003b00c137322a9361e20ae08ef57bbf71
 [conda-packages.linux-x64."pulseaudio-client-17.0-hb10c1b2_5@5ccb58a007fe5626d5765256a0c18b6f"]
 url = "https://conda.anaconda.org/conda-forge/linux-64/pulseaudio-client-17.0-hb10c1b2_5.conda"
 checksum = "sha256:d31557b2c7b877ad9a93e900d2d38bc2b893453044d984e8cb1842be5fafa015"
+
+[conda-packages.linux-x64."readline-8.3-h45f7bd0_2@5ccb58a007fe5626d5765256a0c18b6f"]
+url = "https://conda.anaconda.org/conda-forge/linux-64/readline-8.3-h45f7bd0_2.conda"
+checksum = "sha256:ccbf9d768e84148486f7145aafb4c2ded28c8ce507530b48df17a52a9167a9fb"
 
 [conda-packages.linux-x64."sdl2-2.32.56-hee9eb32_1@5ccb58a007fe5626d5765256a0c18b6f"]
 url = "https://conda.anaconda.org/conda-forge/linux-64/sdl2-2.32.56-hee9eb32_1.conda"
@@ -1366,6 +1382,10 @@ checksum = "sha256:0e4f1c06ab6a229b88e87ae0bb0359303cd6ee0d61e26bdeb93fd63e4c321
 url = "https://conda.anaconda.org/conda-forge/osx-arm64/mpg123-1.34.1-hfd850fa_0.conda"
 checksum = "sha256:0bbbe946f31b8900ed84c6dea79ca27f2d38577bb24545fbad8243e0670b414a"
 
+[conda-packages.macos-arm64."ncurses-6.6-he64c551_1@c1b73878875fcef502c3d18f6926f84c"]
+url = "https://conda.anaconda.org/conda-forge/osx-arm64/ncurses-6.6-he64c551_1.conda"
+checksum = "sha256:7024a48c8c0d0114ed4ab53c76bf9275d50e91ba7cea367a9aead638d3c29c68"
+
 [conda-packages.macos-arm64."openh264-2.7.0-hf8510ef_0@c1b73878875fcef502c3d18f6926f84c"]
 url = "https://conda.anaconda.org/conda-forge/osx-arm64/openh264-2.7.0-hf8510ef_0.conda"
 checksum = "sha256:5372c9697faea25efd0d86372c274e969686f3670eeaa175dd680a487079a885"
@@ -1389,6 +1409,10 @@ checksum = "sha256:4779cd57231ce2e96fac643fcbdd4a6f51a57986264545445574e9c4acf52
 [conda-packages.macos-arm64."pugixml-1.15-h56317a2_1@c1b73878875fcef502c3d18f6926f84c"]
 url = "https://conda.anaconda.org/conda-forge/osx-arm64/pugixml-1.15-h56317a2_1.conda"
 checksum = "sha256:07aac4e87b3463b702361a59429070bb358e2785923d6eb87256668a4d95bd69"
+
+[conda-packages.macos-arm64."readline-8.3-hf868849_2@c1b73878875fcef502c3d18f6926f84c"]
+url = "https://conda.anaconda.org/conda-forge/osx-arm64/readline-8.3-hf868849_2.conda"
+checksum = "sha256:a27eb4b71e187e72b493fb9cae4276566bbaf5a3c243a01bf51019294c010e88"
 
 [conda-packages.macos-arm64."sdl2-2.32.56-ha89b795_1@c1b73878875fcef502c3d18f6926f84c"]
 url = "https://conda.anaconda.org/conda-forge/osx-arm64/sdl2-2.32.56-ha89b795_1.conda"
@@ -1498,6 +1522,44 @@ checksum = "sha256:5ea2cd7d212b10132ee960ce480fc33aab761d0d6b658a1112c36c2657ed0
 url = "https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.6.7/biome-darwin-arm64"
 url_api = "https://api.github.com/repos/biomejs/biome/releases/assets/737014629"
 provenance = "github-attestations"
+
+[[tools."conda:lua"]]
+version = "5.1.5"
+backend = "conda:lua"
+specifiers = ["5.1.5"]
+
+[tools."conda:lua".options]
+channel = "conda-forge"
+
+[tools."conda:lua"."platforms.linux-arm64"]
+checksum = "sha256:af43b9a959be0a36ea6db304db2747c59660c36762a6f70c6ab34667415ae5ed"
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/lua-5.1.5-h750d7e9_4.conda"
+conda_deps = [
+    "readline-8.3-hc79d7d1_2@c0a10c7ebd82c33a94bf80669094e8e6",
+    "libgcc-16.2.0-h205dda4_10@c0a10c7ebd82c33a94bf80669094e8e6",
+    "ncurses-6.6-h2b6f883_1@c0a10c7ebd82c33a94bf80669094e8e6",
+    "_openmp_mutex-4.5-20_gnu@c0a10c7ebd82c33a94bf80669094e8e6",
+    "libgomp-16.2.0-h8acb6b2_10@c0a10c7ebd82c33a94bf80669094e8e6",
+]
+
+[tools."conda:lua"."platforms.linux-x64"]
+checksum = "sha256:e8ed8f1b0bb2346deb4145d1efe28bb37365e29b8896d4c417e5764a71177116"
+url = "https://conda.anaconda.org/conda-forge/linux-64/lua-5.1.5-h48a1463_4.conda"
+conda_deps = [
+    "readline-8.3-h45f7bd0_2@5ccb58a007fe5626d5765256a0c18b6f",
+    "libgcc-16.2.0-ha9f2e26_10@5ccb58a007fe5626d5765256a0c18b6f",
+    "ncurses-6.6-hdb14827_1@5ccb58a007fe5626d5765256a0c18b6f",
+    "_openmp_mutex-4.5-20_gnu@5ccb58a007fe5626d5765256a0c18b6f",
+    "libgomp-16.2.0-he0feb66_10@5ccb58a007fe5626d5765256a0c18b6f",
+]
+
+[tools."conda:lua"."platforms.macos-arm64"]
+checksum = "sha256:358e31b633f8c3afd16ef1e0045cd6c7c160147797edbf8b47717609ca2542e7"
+url = "https://conda.anaconda.org/conda-forge/osx-arm64/lua-5.1.5-h4482e67_4.conda"
+conda_deps = [
+    "readline-8.3-hf868849_2@c1b73878875fcef502c3d18f6926f84c",
+    "ncurses-6.6-he64c551_1@c1b73878875fcef502c3d18f6926f84c",
+]
 
 [[tools.container]]
 version = "1.7.1"

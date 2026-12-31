@@ -1,5 +1,5 @@
 -- Check menu choices with test data.
-local workflow = rex and rex.args and rex.args.workflow or arg[1]
+local workflow = rex and rex.args and rex.args.workflow or arg[1] or "rex/agent_sandbox/workflows.lua"
 local steps, calls = {}, {}
 local local_endpoint = "unix:///fixture/rex.sock"
 local fail_discovery = false
