@@ -1,107 +1,90 @@
 # Agent Sandbox
 
-Run Codex, Claude Code, OpenCode, Antigravity or Bash in a persistent sandbox.
-The CLI uses rootless Podman on Linux and Apple Container on Apple silicon.
-Your tools and files survive a restart. You choose which host files and
-logins to share when you create the sandbox.
+Run Bash, Codex, Claude Code, OpenCode or Antigravity in a Linux sandbox.
+Stop it at the end of the day and start it again with your files and tools
+in place.
 
-See the [changelog](CHANGELOG.md).
+- [Usage guide](docs/usage.md)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Configuration](docs/usage.md#configuration)
+- [Changelog](CHANGELOG.md)
 
 ## Install
 
 Install Git and [Mise](https://mise.jdx.dev) 2026.11.12 or later.
-On Linux x86_64, [set up rootless Podman](docs/usage.md#linux-x86_64) first.
-Both native releases include Node.js.
+Use Apple Container on Apple silicon or [rootless Podman on Linux x86_64](docs/usage.md#linux-x86_64).
 
 ```sh
 mise use -g github:jeremyhiggs/agent-sandbox@0.5.0
 mise x -- agent-sandbox --version
 ```
 
-Activate Mise in your shell or add its shims to `PATH`.
+To test this branch before release, [build the package from source](docs/usage.md#build-from-source-for-development).
+Use that package for the Rex menus in this guide.
 
-Register the integration for the app you use.
+Activate Mise in your shell. To add the app you use, run `agent-sandbox register rex`
+or `agent-sandbox register herdr`. The Rex block needs Rex Server 1.1 preview 4
+or later.
 
-```sh
-mise x -- agent-sandbox register rex
-mise x -- agent-sandbox register herdr
-```
+**Using [Amber](docs/usage.md#amber-registration)?** Skip `register rex`.
+Amber loads the Lua plugin. Install the matching release with Mise or
+[unpack the whole archive](docs/usage.md#manual-release-installation) on the
+Rex host. The launcher needs the files beside it to build and run images.
 
-To switch versions, run `mise use -g` with the version you want.
-Register each app again.
+## Launch a sandbox
 
-You can also [install or build by hand](docs/usage.md#installation).
+| Where                                              | How to start                              | Checkout                            | Host login    | Nested containers |
+| -------------------------------------------------- | ----------------------------------------- | ----------------------------------- | ------------- | ----------------- |
+| [Rex](docs/usage.md#rex-supervision)               | **Agent Sandbox…** → **Launch a sandbox** | Current checkout, writable if found | On for agents | Off               |
+| [Herdr](docs/usage.md#herdr)                       | **Launch Agent Sandbox…**                 | Choose at launch                    | Off           | On                |
+| [Terminal](docs/usage.md#create-and-use-a-sandbox) | `agent-sandbox run --name work`           | None                                | Off           | On                |
 
-## Run a sandbox
+In Rex, select **Shell** and set **Checkout** to **None** for a first run
+without host files. Review the settings and choose **Launch sandbox**.
+Select **Git commit identity** to check the author and committer.
 
-Start Codex and sign in inside the sandbox. By default, the CLI shares
-no host files or credentials.
+**A writable checkout lets the guest change your host files and Git history.**
+The guest can use any login you share. Review [mounts and logins](docs/sharing.md)
+before you launch. Claude Code and OpenCode need a file to reuse a login.
 
-```sh
-agent-sandbox run --name work --agent codex
-```
+## Keyboard shortcuts
 
-Add `--mount-git` to give Codex write access to your current checkout
-and its Git metadata.
+These keys apply while the Rex block has focus.
+
+| Key    | Agent Sandbox                      | Quick Open                    | Worktree Launcher                      |
+| ------ | ---------------------------------- | ----------------------------- | -------------------------------------- |
+| ↑ / ↓  | Move through active rows           | Move through results          | Move through the list                  |
+| Enter  | Choose, edit or save               | Choose a file or viewer       | Select or confirm                      |
+| Esc    | Go back or close the main menu     | Go back to search or close it | Go back or dismiss                     |
+| Ctrl+Q | Close the block                    | Close the picker              | Close the overlay or temporary tab     |
+| Ctrl+R | Refresh counts, projects or mounts | Refresh results               | Refresh repositories or fetch branches |
+
+Closing the block leaves the sandbox running. [See the Rex controls](docs/usage.md#keyboard-shortcuts).
+
+## Work from the terminal
+
+Start Codex in your current checkout. Sign in inside the guest.
 
 ```sh
 agent-sandbox run --name feature --agent codex --mount-git
 ```
 
-Use `--agent claude`, `--agent opencode` or `--agent agy` for other agents.
-Omit `--agent` to open Bash. If the image is missing, the first launch builds it.
-Each sandbox defaults to 4 CPUs and 4 GB RAM. Choose resources and mounts at creation.
-
-The Agent Sandbox custom block UI requires Rex Server 1.1 (preview 4 or later).
-Choose **Agent Sandbox…** or run `agent-sandbox ui`
-from a host terminal to launch, start, stop or inspect a sandbox.
-New sandboxes use guest-only login and leave nested containers off.
-[Rex block setup](docs/usage.md#rex-supervision) · [Amber setup](docs/usage.md#amber-registration) · [Browser and native capture tasks](docs/verification.md#capture-the-rex-block) · [Rex capture skill](skills/rex-block-capture/SKILL.md)
-
-In Herdr, open **Launch Agent Sandbox…**. From the CLI, select the integration
-with `--rex` or `--herdr`. [Herdr palette guide](docs/usage.md#command-palettes)
-
-## Choose what to share
-
-| Option                          | Host access                                   |
-| ------------------------------- | --------------------------------------------- |
-| `--mount-git [PATH]`            | Read/write Git checkout and required metadata |
-| `--mount-codex-auth`            | Read-only Codex `auth.json`                   |
-| `--use-host-login`              | Existing login for the selected agent         |
-| `--mount-skills`                | Read-only shared skills                       |
-| `--volume SOURCE:TARGET:ro\|rw` | Selected directory with explicit access mode  |
-
-- Inspect the mounts before startup. Writable shares expose files, Git history and refs to agent changes.
-- Managed Codex and Antigravity run without guest permission prompts. Host permission checks remain enabled.
-- The guest has network access but no enforced push-approval gate. It does not receive host GitHub credentials or SSH keys automatically.
-- Codex login reuse requires a file-backed login. The guest cannot save refreshed credentials. Apple Container shares the file's parent directory with the VM internally.
-
-Read the [guide to mounts and logins](docs/sharing.md) before you share more files or reuse a login.
-
-## Manage a sandbox
+From another host terminal, open a shell or check what is running.
 
 ```sh
-agent-sandbox status
 agent-sandbox shell --name feature
 agent-sandbox terminals --name feature
-agent-sandbox stop --name feature
-agent-sandbox start --name feature --agent codex
-agent-sandbox delete --name feature
 ```
 
-Closing a terminal leaves the sandbox running. `stop` keeps guest files
-and `start` opens a new process. `delete` removes guest files and session state.
-
-**With `--rm`, stopping the sandbox deletes it.** Export your work first.
+Use `agent-sandbox stop --name feature` to end the processes.
+Use `agent-sandbox start --name feature --agent codex` to start a new one.
+**If you used `--rm`, stopping deletes the guest.**
 
 ## Guides
 
-- [Usage](docs/usage.md): options, terminals, palettes, images and JSON output
-- [Mount rules and login recovery](docs/sharing.md)
-- [Herdr supervision](docs/herdr.md) and [Rex supervision](docs/usage.md#rex-supervision)
-- [Tools in the base image and how to add more](docs/base-image.md)
-- [Tests and releases](docs/verification.md) and [locks](docs/reproducibility.md)
-
-Run `agent-sandbox --help` for options. Install the [Codex skill](docs/usage.md#codex-discovery)
-so Codex can discover the sandbox workflow in a new session.
-If you work on this repo, follow [AGENTS.md](AGENTS.md).
+- [Set CPU, memory, DNS, ports and mounts](docs/usage.md#configuration)
+- [Run a command or reconnect to a terminal](docs/usage.md#create-and-use-a-sandbox)
+- [Supervise work in Herdr](docs/herdr.md) · [Open a Rex session](docs/usage.md#rex-supervision)
+- [Save work and remove a sandbox](docs/usage.md#stop-restart-and-delete)
+- [Install the Codex skill](docs/usage.md#codex-discovery) · [Add tools to an image](docs/base-image.md)
+- [Build, test and release](docs/verification.md) · [Dependency locks](docs/reproducibility.md) · [Rex capture skill](skills/rex-block-capture/SKILL.md)
