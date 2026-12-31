@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,6 +11,9 @@ test("capture excludes live owners, recovers after a crash and releases on cance
   const root = mkdtempSync(join(tmpdir(), "capture-lock-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const lock = join(root, "capture.lock");
+  const shared = join(root, "quick-open.lock");
+  mkdirSync(shared);
+  assert.throws(() => captureLock(shared), { code: "EEXIST" });
   for (const signal of ["SIGKILL", "SIGINT", "SIGTERM"] as const) {
     const child = spawn(process.execPath, [
       "--input-type=module",

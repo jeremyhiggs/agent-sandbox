@@ -1,4 +1,10 @@
-import { lstatSync, mkdirSync, readdirSync, rmdirSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmdirSync,
+} from "node:fs";
 
 export function captureLock(path: string) {
   try {
@@ -8,10 +14,12 @@ export function captureLock(path: string) {
     const stat = lstatSync(path);
     if (!stat.isDirectory() || stat.uid !== process.getuid?.()) throw error;
     const entries = readdirSync(path);
+    // Quick Open holds this shared directory empty during a live capture.
     const owner = entries[0];
-    if (entries.length !== 1 || !/^[1-9]\d*$/.test(owner)) throw error;
+    const match = /^([1-9]\d*)-[a-zA-Z0-9]{6}$/.exec(owner);
+    if (entries.length !== 1 || !match) throw error;
     try {
-      process.kill(Number(owner), 0);
+      process.kill(Number(match[1]), 0);
       throw new Error("Another capture is running");
     } catch (probe) {
       if ((probe as NodeJS.ErrnoException).code !== "ESRCH") throw probe;
@@ -19,8 +27,7 @@ export function captureLock(path: string) {
     // Competing callers must remove the same dead owner's marker to proceed.
     rmdirSync(`${path}/${owner}`);
   }
-  const marker = `${path}/${process.pid}`;
-  mkdirSync(marker, 0o700);
+  const marker = mkdtempSync(`${path}/${process.pid}-`);
   const stop = new AbortController();
   const cancel = () => stop.abort();
   process.on("SIGINT", cancel);
