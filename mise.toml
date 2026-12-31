@@ -250,6 +250,10 @@ run = "node packages/rex/smoke.ts"
 description = "Capture stills and videos from the Agent Sandbox block in isolated Rex"
 run = "node packages/rex/control-smoke.ts --capture"
 
+[tasks."capture:rex:native"]
+description = "Capture the isolated Agent Sandbox demo in native Rex.app using Peekaboo"
+run = "node scripts/capture-rex-native.mjs"
+
 [tasks."test:register:rex"]
 description = "Check registration and reload against a disposable Rex server"
 run = "node packages/rex/registration-smoke.ts"
