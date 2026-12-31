@@ -70,7 +70,7 @@ test("repository and image gate retains lower severity reports without blocking"
   );
 });
 
-test("native gate honors the scoped exception without exempting another package", () => {
+test("native gate rejects a finding for the former picomatch exception", () => {
   report(["HIGH"], (path) => {
     const data = JSON.parse(readFileSync(path, "utf8"));
     const result = data.Results[0];
@@ -82,23 +82,7 @@ test("native gate honors the scoped exception without exempting another package"
       PkgIdentifier: { PURL: "pkg:npm/picomatch@4.0.7" },
     });
     writeFileSync(path, JSON.stringify(data));
-    assert.doesNotThrow(() => checkVulnerabilities(path));
-    for (const [target, purl] of [
-      ["other/package.json", "pkg:npm/picomatch@4.0.7"],
-      [
-        "opt/pnpm/dist/node_modules/picomatch/package.json",
-        "pkg:npm/other@4.0.7",
-      ],
-      [
-        "opt/pnpm/dist/node_modules/picomatch/package.json",
-        "pkg:npm/picomatch@4.0.8",
-      ],
-    ]) {
-      result.Target = target;
-      result.Vulnerabilities[0].PkgIdentifier.PURL = purl;
-      writeFileSync(path, JSON.stringify(data));
-      assert.throws(() => checkVulnerabilities(path), /policy findings/);
-    }
+    assert.throws(() => checkVulnerabilities(path), /policy findings/);
   });
 });
 

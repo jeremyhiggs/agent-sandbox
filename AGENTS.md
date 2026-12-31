@@ -43,16 +43,27 @@ files until release checks end. Keep user sandboxes, reports and shared caches.
   Vale checks TypeScript, JavaScript, Lua, YAML and TOML comments. Its pinned
   version does not map shell or Swift source to a grammar. Use their own tools.
 
+## Test placement
+
+- Keep Go tests and benchmarks in `*_test.go` files beside the package they
+  exercise. Match the source file's OS and architecture suffixes and
+  `//go:build` constraints. Use the same package for unexported symbols.
+- Group Lua suites by component in `packages/rex/tests/<component>.test.lua`.
+  Keep them outside the Rex and Amber module search paths. Run each suite
+  in a fresh Lua process through `mise run test`.
+
 ## Before pushing or updating a PR
 
 Run the CI checks here before you publish code, config, or tool changes. A green source check does not cover audits or images.
 
 ```sh
 mise run check ::: audit
-mise run check:image docker
+mise run check:image
 ```
 
-Use Docker for these CI image checks, even on a Mac. If you have only Apple Container, use `mise run check:image`. Check which runtimes work before you skip a check. Test each profile. Load a real page in Chrome and check that each image has only its own agent.
+Prefer Apple Container on Apple silicon and local rootless Podman on Linux.
+Use `mise run check:image docker` for Docker parity with CI or when the
+preferred runtime is unavailable. Check which runtimes work before you skip a check. Test each profile. Load a real page in Chrome and check that each image has only its own agent.
 
 - Run `mise run test:smoke:cli` for launcher, mounts, persistence, terminal, or
   hc integration changes. Run `mise run test:package` and `mise run test:package:live` for packaging or launcher changes.
@@ -62,8 +73,8 @@ Use Docker for these CI image checks, even on a Mac. If you have only Apple Cont
   `mise run test:smoke` on an Apple silicon Mac before publishing a version bump.
   `mise run test:codex:live` is opt-in and uses real authentication and model
   requests.
-- For CI bootstrap or tool-lock changes, verify a fresh locked installation in
-  a disposable Linux environment using the CI mise version and bootstrap script.
+- For CI bootstrap or tool-lock changes, run `mise run check:bootstrap` for a
+  fresh locked install in a disposable Linux guest. Pass `docker` to use Docker.
 - For docs-only changes, run source checks and the privacy review. Skip image tests only if runtime, builds, config and dependencies stay the same. Explain why in the handoff.
 - If you have CodeRabbit with a valid login, run a local review before
   push/PR updates. If unavailable, report that limitation and review the diff

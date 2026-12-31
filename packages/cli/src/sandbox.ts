@@ -26,7 +26,7 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { isSea } from "node:sea";
+import { getAsset, isSea } from "node:sea";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { executable, failureExitCode, run } from "../../../scripts/process.ts";
@@ -49,7 +49,9 @@ import {
   createRexSession,
   deleteRexSession,
   listRexBlocks,
+  openRexControl,
   type RexSession,
+  rexPaneDirectory,
   runInRex,
 } from "../../rex/session.ts";
 import { AGENTS, type Agent } from "../image/packages.ts";
@@ -62,7 +64,7 @@ import {
   prepareBuild,
 } from "./build-os.ts";
 import { importLoginFile, readLoginFile } from "./login.ts";
-import { CACHE_ROOT, ROOT } from "./paths.ts";
+import { CACHE_ROOT, PACKAGED, ROOT } from "./paths.ts";
 import { registerIntegration } from "./register.ts";
 import {
   engineArgs,
@@ -84,6 +86,7 @@ const LEGACY_LABEL = "dev.codex-sandbox.managed";
 const REX_SESSION_LABEL = "dev.agent-container.rex-session";
 const REX_SERVER_LABEL = "dev.agent-container.rex-server";
 const REX_AUTO_REMOVE_LABEL = "dev.agent-container.rex-auto-remove";
+const REX_LOGIN_LABEL = "dev.agent-container.rex-login";
 const CHECKOUT_LABEL = "dev.agent-container.checkout";
 const NESTED_LABEL = "dev.agent-container.nested-containers";
 const NESTED_HOME = "/var/lib/agent-sandbox/podman";
@@ -448,9 +451,9 @@ function rexSession(labels: Labels): RexSession | undefined {
 
 function gitIdentityEnvironment(
   checkout: string | undefined,
-  options: Options,
-): string[] {
-  const values: string[] = [];
+  options: Pick<Options, "git-name" | "git-email">,
+): Record<string, string> {
+  const values: Record<string, string> = {};
   const env = { ...process.env };
   for (const key of [
     "GIT_DIR",
@@ -497,8 +500,8 @@ function gitIdentityEnvironment(
         unavailable = true;
       }
     }
-    if (name !== undefined) values.push(`GIT_${role}_NAME=${name}`);
-    if (email !== undefined) values.push(`GIT_${role}_EMAIL=${email}`);
+    if (name !== undefined) values[`GIT_${role}_NAME`] = name;
+    if (email !== undefined) values[`GIT_${role}_EMAIL`] = email;
   }
   if (unavailable)
     console.error(
@@ -507,6 +510,8 @@ function gitIdentityEnvironment(
   return values;
 }
 
+const defaultCpus = "4";
+const defaultMemory = "4G";
 const engine = localEngine();
 const podman = engine === "podman";
 const guest = (...args: string[]) => runEngine(engine, args);
@@ -542,7 +547,7 @@ export function* listGuests(): Generator<{
   }
 }
 
-function inspectSandbox(name: string): Sandbox & { autoRemove: boolean } {
+function inspectGuest(name: string) {
   requireName(name);
   const [info] = JSON.parse(
     podman ? guest("container", "inspect", name) : guest("inspect", name),
@@ -553,11 +558,85 @@ function inspectSandbox(name: string): Sandbox & { autoRemove: boolean } {
     (podman && (info.Name !== name || !/^[a-f0-9]{64}$/.test(info.Id)))
   )
     throw new Error(`Guest is not owned by this launcher: ${name}`);
+  return { info, labels };
+}
+
+function inspectSandbox(name: string): Sandbox & { autoRemove: boolean } {
+  const { info, labels } = inspectGuest(name);
   // Use the ID in case a new guest takes this name.
   return {
     id: podman ? info.Id : name,
     labels,
     autoRemove: podman && info.HostConfig?.AutoRemove === true,
+  };
+}
+
+function rexPreview(args: string[]) {
+  if (process.env.AGENT_SANDBOX_REX_PREVIEW !== "1" || !podman)
+    throw new Error(
+      "Rex sandbox preview requires opt-in and local rootless Podman",
+    );
+  const { values } = parseArgs({
+    args,
+    options: {
+      json: { type: "boolean" },
+      session: { type: "string" },
+    },
+  });
+  const endpoint = process.env.REX_SERVER;
+  const session = values.session;
+  if (
+    !endpoint?.startsWith("unix:///") ||
+    !session ||
+    !/^session:[0-9a-f-]{36}$/.test(session)
+  )
+    throw new Error("Select a local Rex sandbox session");
+  const matches = (labels: Labels) =>
+    isManaged(labels) &&
+    labels[REX_SERVER_LABEL] === endpoint &&
+    labels[REX_SESSION_LABEL] === session;
+  ensureRootlessPodman();
+  const entries = [...listGuests()].filter(({ labels }) => matches(labels));
+  if (entries.length !== 1)
+    throw new Error(
+      "The current Rex session must belong to one managed sandbox",
+    );
+  const { name } = entries[0];
+  const { info, labels } = inspectGuest(name);
+  if (!matches(labels))
+    throw new Error("The sandbox changed. Open its panel again.");
+
+  const state =
+    info.State?.Status === "exited" ? "stopped" : info.State?.Status;
+  const login = labels[REX_LOGIN_LABEL] ?? "Unknown (older sandbox)";
+  const reported: { Source: string; Destination: string; RW: boolean }[] =
+    info.Mounts;
+  if (!Array.isArray(reported) || typeof state !== "string")
+    throw new Error("Podman returned incomplete sandbox details");
+  const mounts = reported.map(({ Source, Destination, RW }) => {
+    if (
+      typeof Source !== "string" ||
+      typeof Destination !== "string" ||
+      typeof RW !== "boolean"
+    )
+      throw new Error("Podman returned incomplete mount details");
+    return { source: Source, target: Destination, mode: RW ? "rw" : "ro" };
+  });
+  const tmpfs: Record<string, string> = info.HostConfig?.Tmpfs ?? {};
+  for (const [target, options] of Object.entries(tmpfs)) {
+    if (!mounts.some((mount) => mount.target === target))
+      mounts.push({
+        source: "tmpfs",
+        target,
+        mode: options.split(",").includes("ro") ? "ro" : "rw",
+      });
+  }
+  return {
+    name,
+    state,
+    login,
+    mounts,
+    auto_remove: info.HostConfig?.AutoRemove === true,
   };
 }
 
@@ -699,9 +778,9 @@ export function createSandbox(options: Options): Sandbox {
     "--name",
     name,
     "--cpus",
-    options.cpus ?? "4",
+    options.cpus ?? defaultCpus,
     "--memory",
-    options.memory ?? "4G",
+    options.memory ?? defaultMemory,
     "--workdir",
     checkout ?? "/",
     "--env",
@@ -763,7 +842,8 @@ export function createSandbox(options: Options): Sandbox {
     args.push("--publish", `127.0.0.1:${port}`);
   if (options.rm) args.push("--rm");
   args.push("--env", `CODEX_HOME=${codex}`);
-  for (const value of identity) args.push("--env", value);
+  for (const [key, value] of Object.entries(identity))
+    args.push("--env", `${key}=${value}`);
   console.error(`Starting ${name}; host mounts:`);
   for (const [target, { source, readonly }] of mounts) {
     if (/[:,\n]/.test(source) || /[:,\n]/.test(target))
@@ -803,6 +883,12 @@ export function createSandbox(options: Options): Sandbox {
   if (rex) {
     labels[REX_SESSION_LABEL] = rex.rex_session;
     labels[REX_SERVER_LABEL] = rex.rex_server;
+    labels[REX_LOGIN_LABEL] =
+      [
+        ...(sharedCodex ? ["Host Codex login (read-only mount)"] : []),
+        ...(agyAuth ? ["Copied Antigravity login"] : []),
+        ...(fileAgent ? [`Imported ${fileAgent} login`] : []),
+      ].join(", ") || "Guest only";
     if (options.rm) labels[REX_AUTO_REMOVE_LABEL] = "true";
   } else if (!podman || options.herdr) {
     labels[CORE_LABEL] =
@@ -1049,6 +1135,15 @@ function paletteContext(path?: string) {
   return {
     name: `${(project || "sandbox").slice(0, 23)}-${randomUUID().slice(0, 8)}`,
     checkout: checkout ?? null,
+    ...(process.env.AGENT_SANDBOX_REX_PREVIEW === "1" && {
+      git: gitIdentityEnvironment(checkout, {}),
+      defaults: {
+        cpus: defaultCpus,
+        memory: defaultMemory,
+        dns: podman ? "Host resolver" : DEFAULT_DNS,
+        home: homedir(),
+      },
+    }),
     programs: (["shell", ...AGENTS] as const).map((id) => ({
       id,
       title: titles[id],
@@ -1176,6 +1271,7 @@ const optionsSpec = {
   image: textOption,
   "mount-git": textOption,
   "project-root": textOption,
+  "rex-pid": textOption,
   "development-root": textOption,
   "git-name": textOption,
   "git-email": textOption,
@@ -1311,6 +1407,12 @@ export function parseInvocation(input: string[]) {
   const launch = ["run", "start", "shell"].includes(command);
   const info = ["help", "skill", "version"].includes(command);
   const creation = command === "run" || info;
+  if (
+    options["rex-pid"] !== undefined &&
+    (command !== "palette-context" ||
+      process.env.AGENT_SANDBOX_REX_PREVIEW !== "1")
+  )
+    throw new Error("--rex-pid requires a Rex palette context");
   if (options["development-root"] !== undefined) {
     if (
       command !== "run" ||
@@ -1523,6 +1625,92 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
   const input = process.argv.slice(2);
   let command = input[0]?.startsWith("-") ? "unknown" : (input[0] ?? "help");
   try {
+    if (command === "plugin-info") {
+      const { values } = parseArgs({
+        args: input.slice(1),
+        options: { json: flag },
+      });
+      if (!isSea() || !PACKAGED)
+        throw new Error("Use the complete Agent Sandbox release package.");
+      if (
+        !(process.platform === "darwin" && process.arch === "arm64") &&
+        !(process.platform === "linux" && process.arch === "x64")
+      )
+        throw new Error(
+          "Agent Sandbox requires an Apple silicon or Linux x86_64 release.",
+        );
+      for (const file of [
+        "Dockerfile",
+        "mise.toml",
+        "mise.lock",
+        "package.json",
+        "packages/cli/image/versions.json",
+      ]) {
+        if (!statSync(join(ROOT, file), { throwIfNoEntry: false })?.isFile())
+          throw new Error(
+            `Missing release file: ${file}. Keep it beside the launcher.`,
+          );
+      }
+      const { name, version } = JSON.parse(getAsset("package.json", "utf8"));
+      const manifest = JSON.parse(
+        readFileSync(join(ROOT, "package.json"), "utf8"),
+      );
+      if (manifest.name !== name)
+        throw new Error("The release files do not belong to Agent Sandbox.");
+      if (
+        typeof version !== "string" ||
+        !version ||
+        manifest.version !== version
+      )
+        throw new Error(
+          "The Agent Sandbox executable and release files have different versions.",
+        );
+      let rex: string | undefined;
+      try {
+        const path = realpathSync(executable("rex"));
+        if (statSync(path).isFile()) rex = path;
+      } catch {
+        // Amber reports a missing Rex CLI separately from a missing launcher.
+      }
+      const info = {
+        version,
+        launcher: realpathSync(process.execPath),
+        root: ROOT,
+        platform: process.platform,
+        arch: process.arch,
+        rex,
+      };
+      if (values.json) jsonResult(command, info);
+      else console.log(JSON.stringify(info));
+      return;
+    }
+    if (command === "ui") {
+      const { values } = parseArgs({
+        args: input.slice(1),
+        options: {
+          session: { type: "string" },
+          block: { type: "string" },
+          json: { type: "boolean" },
+          help: { type: "boolean", short: "h" },
+        },
+      });
+      if (values.help) {
+        const text = "Usage: agent-sandbox ui [--session ID] [--block ID]";
+        if (values.json) jsonResult(command, { text });
+        else console.log(text);
+        return;
+      }
+      const opened = openRexControl(values.session, values.block);
+      if (values.json) jsonResult(command, opened);
+      else console.log(opened.block);
+      return;
+    }
+    if (command === "rex-preview") {
+      const result = rexPreview(input.slice(1));
+      if (jsonRequested(input)) jsonResult(command, result);
+      else console.log(JSON.stringify(result));
+      return;
+    }
     if (command === "register") {
       const { values, positionals } = parseArgs({
         args: input.slice(1),
@@ -1540,7 +1728,7 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
       }
       if (positionals.length !== 1)
         throw new Error("Use agent-sandbox register rex|herdr");
-      const result = registerIntegration(positionals[0]);
+      const result = await registerIntegration(positionals[0]);
       if (values.json) jsonResult(command, result);
       else console.log(result.message);
       return;
@@ -1558,7 +1746,10 @@ export async function main(prepareRuntime?: () => void): Promise<void> {
       if (options.json) jsonResult(command, data, exitCode);
     };
     if (command === "palette-context") {
-      const context = paletteContext(options["mount-git"]);
+      const directory = options["rex-pid"]
+        ? rexPaneDirectory(options["rex-pid"])
+        : undefined;
+      const context = paletteContext(options["mount-git"] ?? directory);
       if (!options.json) console.log(JSON.stringify(context));
       respond(context);
       return;
@@ -1601,7 +1792,8 @@ Commands:
   stop --name NAME                 Stop processes; keep files unless created with --rm
   delete --name NAME               Delete the sandbox and its guest files
   status                           List managed sandboxes
-  register rex|herdr               Register a command palette
+  register rex|herdr               Register a Rex or Herdr integration
+  ui [--session ID]                Open the Agent Sandbox block in Rex
   build                            Build an image
   scan                             Scan an image for vulnerabilities and secrets
 
@@ -1693,8 +1885,17 @@ Notes:
     }
     if (command === "status" || command === "palette-sandboxes") {
       const palette = command === "palette-sandboxes";
+      const rexPreview =
+        palette && options.rex && process.env.AGENT_SANDBOX_REX_PREVIEW === "1";
+      const rexHost = rexPreview ? process.env.REX_SERVER : undefined;
+      if (rexPreview && !rexHost?.startsWith("unix:///"))
+        throw new Error("Select a local Rex server");
       if (palette && !podman) ensureContainerService(executable("container"));
-      const sandboxes: { name: string; state: string }[] = [];
+      const sandboxes: {
+        name: string;
+        state: string;
+        inspectSession?: string;
+      }[] = [];
       for (const { name: id, labels, state } of listGuests()) {
         if (!id || !isManaged(labels)) continue;
         if (
@@ -1702,7 +1903,13 @@ Notes:
           !(options.rex ? rexSession(labels) : labels[HERDR_LABEL] === "true")
         )
           continue;
-        sandboxes.push({ name: id, state });
+        if (rexHost && labels[REX_SERVER_LABEL] !== rexHost) continue;
+        sandboxes.push({
+          name: id,
+          state,
+          inspectSession:
+            rexPreview && podman ? labels[REX_SESSION_LABEL] : undefined,
+        });
         if (!options.json) console.log(`${id}\t${state}`);
       }
       respond({ sandboxes });

@@ -1,7 +1,7 @@
 # File sharing and authentication
 
 The CLI shares no host files or logins by default. Choose what to share
-when you create a sandbox. The Rex palette uses your host login by default.
+when you create a sandbox. The Rex block shares the current Git checkout for read and write access by default. Agent programs also use your host login by default.
 
 ## Available mounts
 
@@ -66,8 +66,7 @@ credentials in the guest.
 
 ## Authentication limitations
 
-Rex agent launches use the host login by default. Select **Disable host login
-in agent** to sign in inside the sandbox. Herdr offers **Use existing host
+Rex agent launches use the host login by default. Turn off **Host login in agent** to sign in inside the sandbox. Herdr offers **Use existing host
 login** (off by default). CLI launches require `--use-host-login` with
 `run --agent NAME`. Provider environment variables are not shared by default.
 

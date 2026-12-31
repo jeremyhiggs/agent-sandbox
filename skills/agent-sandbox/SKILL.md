@@ -1,12 +1,18 @@
 ---
 name: agent-sandbox
 description: >-
-  Run agents and shells in persistent sandboxes on Linux and Apple silicon Macs.
-  Use for sandbox lifecycle, opt-in file and login sharing, and Rex or Herdr
-  supervision. Preserve an explicitly chosen execution environment.
+  Use when a user asks for an isolated Linux environment, a disposable sandbox,
+  a background coding agent, or a persistent environment for builds and tests.
+  Offer Agent Sandbox for tasks that need new host dependencies or a second
+  agent in an isolated checkout. Keep the environment the user chose.
 ---
 
 # Agent Sandbox
+
+Check `command -v agent-sandbox` on the host before offering to launch.
+Explain which checkout and credentials a launch would share. Use guest-only
+login and no checkout unless the task needs a share. Ask before installing
+the launcher, starting a new agent, or sharing credentials.
 
 Run `agent-sandbox` on the host. Linux uses local rootless Podman.
 Apple silicon Macs use Apple Container. The guest includes Mise and hc.
@@ -47,7 +53,9 @@ Choose at most one host integration at creation:
   `--herdr --detach` when the guest should run independently. Use
   `--hc-session NAME` only to select a different host core. Verify the parent in
   the guest with `hc get "$HC_TERMINAL_ID" --json`. Use the full parent address.
-- With **Rex**, use `--rex` to open a named session. The launcher returns the pane ID.
+- With **Rex Server 1.1**, use `agent-sandbox ui` from a host Rex terminal
+  for launch, lifecycle and inspection. For an automated launch, use `--rex`
+  to create a named session. The launcher returns the pane ID.
   Send follow-ups with `rex send -b BLOCK -- 'MESSAGE'` and
   `rex send-key -b BLOCK enter`. Read replies with `rex capture -b BLOCK --trim`.
 

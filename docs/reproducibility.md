@@ -137,36 +137,13 @@ in the local image store. See the [image check commands](verification.md#image-c
 
 A dependency issue rated Moderate or Medium or higher blocks the release,
 even if there is no fix. Image scans also block High and Critical secret
-findings. The exception in `.trivyignore.yaml` applies only to the package
-and path below.
+findings. CI saves SBOMs and full reports, including suppressed and lower
+severity findings. See [where to find them](verification.md#reports-and-scan-coverage).
 
-| Field    | Scope                                                               |
-| -------- | ------------------------------------------------------------------- |
-| Advisory | [CVE-2026-112366](https://nvd.nist.gov/vuln/detail/cve-2026-112366) |
-| Package  | `picomatch@4.0.7`, bundled in the image's pnpm 12.25.1              |
-| Path     | `opt/pnpm/dist/node_modules/picomatch/package.json`                 |
-| Expiry   | 2026-12-18                                                          |
-
-Remove the exception once pnpm ships a fix. Keep the approved expiry and
-scope until then. CI saves SBOMs and full reports, including suppressed
-and lower severity findings. See [where to find them](verification.md#reports-and-scan-coverage).
-
-### Known dependency issues
-
-- The pnpm `12.29.0` Linux x86_64 archive also bundles `picomatch@4.0.7`.
-  The image exception for CVE-2026-112366 expires on December 18, 2026.
-- Host gh 2.107.0 and apko 1.5.15 link `golang.org/x/net` v0.63.0.
-  Version v0.64.0 fixes [hostname processing](https://pkg.go.dev/vuln/GO-2026-7051)
-  and [HTTP/2 trailer handling](https://pkg.go.dev/vuln/GO-2026-7052).
-  The release script uses gh to contact GitHub. Local and CI builds use
-  apko to fetch packages from the locked Wolfi repository. Both tools
-  act as clients. Review hostnames in recipe and lock changes because
-  a malicious hostname can consume CPU.
-  The Wolfi guest packages for gh and Git LFS include both fixes.
-  Run `mise run audit:host-tools` to check tool versions with Mise and
-  the Go modules in the host binaries with Trivy.
-- The host tool audit reports the macOS FFmpeg pin as unchecked because OSV
-  lacks coverage for its Conda package.
+The exception covers the OpenTelemetry 1.47.0 exporters in host `apko` 1.5.28.
+It applies to CVE-2026-162186, CVE-2026-162188, and CVE-2026-162195.
+The exception expires on January 6, 2027. Remove it when an apko release
+includes OpenTelemetry 1.48.0 or later. [Upstream fix](https://github.com/chainguard-dev/apko/pull/2748)
 
 Hashes show that files match their pins. They do not prove that files lack flaws. Trivy does not cover every native download or Chrome fix. The Chrome audit reads Google's Linux desktop stable release notes. It fails on newer fixes at Medium or higher. It cannot match fixes with no public severity rating.
 

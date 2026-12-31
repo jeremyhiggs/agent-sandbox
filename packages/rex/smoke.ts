@@ -104,8 +104,8 @@ try {
   assert.equal(JSON.parse(rex("whoami", "--json")).endpoint, endpoint);
   rex(
     "do",
-    join(import.meta.dirname, "palette.test.lua"),
-    `palette=${join(import.meta.dirname, "palette.lua")}`,
+    join(import.meta.dirname, "tests/workflows.test.lua"),
+    `workflow=${join(import.meta.dirname, "rex/agent_sandbox/workflows.lua")}`,
   );
 
   attemptedLaunch = true;

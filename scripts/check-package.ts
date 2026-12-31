@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "../packages/cli/src/paths.ts";
+import { REX_RESOURCES } from "../packages/rex/resources.ts";
 import { dist, macos, name, version } from "./package-target.ts";
 
 const archive = join(dist, `${name}.tar.gz`);
@@ -49,7 +50,6 @@ try {
     "mise.lock",
     "packages/cli/image/apko.lock.json",
     "packages/cli/image/versions.json",
-    "packages/rex/palette.lua",
     "packages/herdr/launch/main.js",
     "skills/agent-sandbox/SKILL.md",
   ]) {
@@ -62,8 +62,10 @@ try {
     ".git",
     ".env",
     "node_modules",
+    "skills/rex-block-capture",
     ".artifacts",
     "packages/cli/src/sandbox.ts",
+    ...REX_RESOURCES,
   ])
     assert.ok(
       !existsSync(join(installation, file)),
@@ -82,6 +84,55 @@ try {
     run(["--version"], { ...process.env, PATH: "/usr/bin:/bin" }),
     `agent-sandbox ${version}\n`,
   );
+  const { rex: rexCli, ...info } = JSON.parse(
+    run(["plugin-info", "--json"], { ...process.env, PATH: "/usr/bin:/bin" }),
+  ).data;
+  assert.deepEqual(info, {
+    version,
+    launcher: realpathSync(binary),
+    root: realpathSync(installation),
+    platform: process.platform,
+    arch: process.arch,
+  });
+  if (rexCli) assert.equal(rexCli, realpathSync(rexCli));
+  const expectPluginError = (message: RegExp) =>
+    assert.throws(
+      () => run(["plugin-info", "--json"]),
+      (error: unknown) => {
+        const failure = error as { status: number; stdout: string };
+        return (
+          failure.status === 1 &&
+          message.test(JSON.parse(failure.stdout).error.message)
+        );
+      },
+    );
+  const imageVersions = join(installation, "packages/cli/image/versions.json");
+  const saved = readFileSync(imageVersions);
+  unlinkSync(imageVersions);
+  try {
+    expectPluginError(
+      /Missing release file: packages\/cli\/image\/versions.json/,
+    );
+  } finally {
+    writeFileSync(imageVersions, saved);
+  }
+  const manifestPath = join(installation, "package.json");
+  const manifestSource = readFileSync(manifestPath, "utf8");
+  const installedManifest = JSON.parse(manifestSource);
+  try {
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ ...installedManifest, name: "other-project" }),
+    );
+    expectPluginError(/release files do not belong to Agent Sandbox/);
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ ...installedManifest, version: "99.0.0" }),
+    );
+    expectPluginError(/executable and release files have different versions/);
+  } finally {
+    writeFileSync(manifestPath, manifestSource);
+  }
   assert.match(
     run(["--help"], { ...process.env, PATH: "/usr/bin:/bin" }),
     /Usage: agent-sandbox/,
@@ -106,8 +157,20 @@ try {
   // Other tests check the native apps.
   const tools = join(scratch, "tools");
   mkdirSync(tools);
-  for (const tool of ["rex", "herdr-app"])
-    writeFileSync(join(tools, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  writeFileSync(join(tools, "herdr-app"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+  writeFileSync(
+    join(tools, "rex"),
+    `#!/bin/sh
+if [ "$1" = config ] && [ "$2" = check ]; then
+  module=$(sed -n 's/.*module = "\\([^"]*\\)".*/\\1/p' "$3")
+  action=$(sed -n 's/^require("\\([^"]*\\)").*/\\1/p' "$3")
+  printf '{"plugins":[{"name":"agent-sandbox-control","module":"%s","enabled":true}],"actions":[{"name":"open_agent_sandbox","source":"%s.lua:1"}]}\n' "$module" "$action"
+fi
+`,
+    { mode: 0o755 },
+  );
   writeFileSync(
     join(tools, "mise"),
     `#!/bin/sh
@@ -166,9 +229,22 @@ esac
         true,
       );
     const actual = realpathSync(dir);
+    const declaration = readFileSync(rexConfig, "utf8");
+    const installedVersion: string = JSON.parse(
+      readFileSync(join(actual, "package.json"), "utf8"),
+    ).version;
+    const name = installedVersion.split(".").join("_");
+    const module = `agent_sandbox_control_${name}`;
+    assert.ok(declaration.includes(`module = "${module}"`));
+    assert.ok(declaration.includes(`require("agent_sandbox_${name}").setup{}`));
     assert.ok(
-      readFileSync(rexConfig, "utf8").includes(
-        join(actual, "packages/rex/palette.lua"),
+      readFileSync(join(scratch, `agent_sandbox_${name}.lua`), "utf8").includes(
+        'name = "open_agent_sandbox"',
+      ),
+    );
+    assert.ok(
+      readFileSync(join(scratch, module + ".lua"), "utf8").includes(
+        join(actual, "agent-sandbox"),
       ),
     );
     for (const [suffix, file] of [
@@ -210,6 +286,11 @@ esac
   assert.equal(run(["--skill"]), "# Second release fixture\n");
   assert.equal(run(["--version"]), `agent-sandbox ${secondVersion}\n`);
   registerBoth(second);
+  assert.ok(
+    existsSync(
+      join(scratch, `agent_sandbox_${version.split(".").join("_")}.lua`),
+    ),
+  );
   unlinkSync(shim);
   symlinkSync(binary, shim);
   assert.notEqual(run(["--skill"]), "# Second release fixture\n");

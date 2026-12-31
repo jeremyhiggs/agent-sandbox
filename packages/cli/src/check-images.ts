@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { failureExitCode } from "../../../scripts/process.ts";
+import { selectEngine } from "./runtime.ts";
 
-const [engine = "container", ...extra] = process.argv.slice(2);
-if (!["container", "docker"].includes(engine) || extra.length)
-  throw new Error("Usage: mise run check:image [container|docker]");
+const [requested, ...extra] = process.argv.slice(2);
+if (extra.length)
+  throw new Error("Usage: mise run check:image [container|podman|docker]");
+const engine = selectEngine(requested, true);
 
 function runStage(script: string, ...args: string[]): number {
   try {

@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { build } from "esbuild";
 import { ROOT } from "../packages/cli/src/paths.ts";
 import { copyRuntime } from "../packages/cli/src/runtime-files.ts";
+import { REX_RESOURCES } from "../packages/rex/resources.ts";
 import { dist, macos, name, version } from "./package-target.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "agent-sandbox-package-"));
@@ -42,6 +43,12 @@ try {
       output: executable,
       execArgvExtension: "none",
       disableExperimentalSEAWarning: true,
+      assets: {
+        "package.json": join(ROOT, "package.json"),
+        ...Object.fromEntries(
+          REX_RESOURCES.map((file) => [file, join(ROOT, file)]),
+        ),
+      },
     }),
   );
   execFileSync(process.execPath, ["--build-sea", sea], { stdio: "inherit" });

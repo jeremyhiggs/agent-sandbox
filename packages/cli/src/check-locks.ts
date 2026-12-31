@@ -72,7 +72,7 @@ for (const [name, pin] of [
     );
     assert.deepEqual(manifest.dependencies, { [name.slice(4)]: version });
     const parsed = JSON.parse(
-      execFileSync("yq", ["-o=json", ".", "-"], {
+      execFileSync("yaml", ["--json", "--single", "--strict"], {
         encoding: "utf8",
         input: graph,
       }),

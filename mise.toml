@@ -1,23 +1,25 @@
 [tools]
-node = "26.15.0"
-pnpm = "12.25.1"
+node = "26.15.1"
+ffmpeg = "9.1.0"
+pnpm = "12.31.0"
 biome = "2.6.7"
 "npm:typescript" = "7.0.2"
 hadolint = "2.15.1"
 trivy = "0.76.2"
 taplo = "0.10.0"
-yq = "4.54.3"
+"npm:yaml" = "2.9.1"
 actionlint = "1.7.12"
 jq = "1.8.2"
-gh = "2.107.0"
+gh = "2.108.0"
 zizmor = "1.32.0"
 vale = "3.30.0"
 jscpd = "5.4.3"
 shellcheck = "0.11.0"
 shfmt = "3.14.1"
 stylua = "2.6.0"
+"conda:lua" = "5.1.5"
 lua-language-server = "3.19.2"
-apko = "1.5.15"
+apko = "1.5.28"
 container = { version = "1.7.1", os = ["macos"] }
 
 [tool_config]
@@ -30,11 +32,11 @@ package_manager = "aube"
 # OS packages and CLI archives have locks. Refresh them by hand.
 [env]
 IMAGE_MISE_VERSION = "2026.11.7"
-IMAGE_NODE_VERSION = "26.15.0"
-IMAGE_PNPM_VERSION = "12.25.1"
-IMAGE_BROWSER_VERSION = "159.0.8154.107"
-IMAGE_BROWSER_SHA256_ARM64 = "622b5569caf0799a88ce7bea5c962c885f2bf61f9519d2e51dae33c9a9f5b2d4"
-IMAGE_BROWSER_SHA256_AMD64 = "76051ef38b0273029d6593f9a6667e626dc7b7ae1651d036c62986782777bc6c"
+IMAGE_NODE_VERSION = "26.15.1"
+IMAGE_PNPM_VERSION = "12.31.0"
+IMAGE_BROWSER_VERSION = "159.0.8154.112"
+IMAGE_BROWSER_SHA256_ARM64 = "e843c235a8544e90d5db31d8113d49b3cffc40e57e3701280791a455c2994b5d"
+IMAGE_BROWSER_SHA256_AMD64 = "6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb"
 IMAGE_MISE_BASE = "ghcr.io/jdx/mise:2026.11.7@sha256:36a8408d3398aff30a761b4ae57f71f50942d64f4e7ecd5353ffaee7ec4fa63a"
 IMAGE_CODEX_VERSION = "0.167.1"
 IMAGE_OPENCODE_VERSION = "2.2.7"
@@ -42,7 +44,7 @@ IMAGE_CLAUDE_VERSION = "2.1.322"
 IMAGE_AGY_VERSION = "1.5.18"
 IMAGE_AGENT_BROWSER_VERSION = "0.42.0"
 IMAGE_HC_VERSION = "0.1.20"
-IMAGE_GH_VERSION = "2.107.0"
+IMAGE_GH_VERSION = "2.108.0"
 
 [tasks.fmt]
 description = "Format scripts, documentation, and configuration"
@@ -125,10 +127,21 @@ fi
 """,
 ]
 
+[tasks."test:lua"]
+description = "Run each Rex suite in a fresh Lua process"
+dir = "packages/rex"
+run = """
+for suite in tests/*.test.lua; do
+  echo "Testing $suite"
+  lua "$suite" || exit 1
+done
+"""
+
 [tasks.test]
 description = "Run the root and package unit tests"
 run = [
   "node --test 'tests/*.test.ts' 'packages/**/*.test.ts'",
+  "mise run test:lua",
   "mise run test:workflows",
 ]
 
@@ -245,22 +258,26 @@ description = "Check sandbox lifecycle and terminal input/output on an isolated 
 alias = "smoke:rex"
 run = "node packages/rex/smoke.ts"
 
+[tasks."capture:rex"]
+description = "Record live Rex HTML at mobile and desktop sizes as PNGs and silent MP4s"
+run = "node packages/rex/control-smoke.ts --capture"
+
+[tasks."capture:rex:native"]
+description = "Capture the isolated Agent Sandbox demo in native Rex.app using Peekaboo"
+run = "node scripts/capture-rex-native.mjs"
+
+[tasks."test:register:rex"]
+description = "Check registration and reload against a disposable Rex server"
+run = "node packages/rex/registration-smoke.ts"
+
+[tasks."test:smoke:amber"]
+description = "Test the packaged launcher and pinned Amber plugin on disposable Rex"
+depends = ["package"]
+run = "node packages/rex/control-smoke.ts --amber"
+
 [tasks."screenshots:herdr"]
 description = "Capture the checkout picker and lifecycle confirmations in an isolated Herdr window"
 run = "node packages/herdr/screenshots.ts"
-
-[tasks."screenshots:rex"]
-description = "Capture the checkout picker and lifecycle confirmations in a Rex test window"
-run = "node packages/rex/screenshots.ts"
-
-[tasks."demo:rex"]
-description = "Record a sandbox launch in a disposable Rex server and window"
-tools = { "github:openclaw/Peekaboo" = { version = "4.9.10", asset_pattern = "peekaboo-macos-universal.tar.gz", os = [
-  "macos",
-] }, ffmpeg = { version = "9.1.0", os = [
-  "macos",
-] } }
-run = "node packages/rex/demo.ts"
 
 [tasks."test:codex:live"]
 description = "Live Codex lifecycle: subscription login, shared skills, worktree, reports, commit, shell, restart and cleanup"
@@ -307,8 +324,12 @@ run = "node packages/cli/src/profiles.ts build docker"
 description = "Scan all Docker images (Linux CI)"
 run = "node packages/cli/src/profiles.ts scan docker"
 
+[tasks."check:bootstrap"]
+description = "Test the locked CI install in a fresh Linux container"
+run = "node scripts/check-bootstrap.ts"
+
 [tasks."check:image"]
-description = "Verify, build, test, and scan all profiles using Apple Container (pass docker for CI parity)"
+description = "Verify, build, test and scan all profiles with the local runtime or explicit Docker"
 run = "node packages/cli/src/check-images.ts"
 
 [tasks."check:image:runtime"]

@@ -50,8 +50,12 @@ The full `check` task includes lint and type checks. Vale checks docs and commen
 | Lua scripts (Rex)                                | StyLua       | Lua Language Server       |
 | Swift helper (Mac)                               | swift-format | swift-format and swiftc   |
 
-Use `mise run fmt:lua` or `mise run lint:lua` to run just the Rex Lua checks.
-The lint configuration recognizes the `rex` global provided by the host.
+Run `mise run test:lua` for the Rex unit tests. The standard `mise run test`
+task and CI run each `packages/rex/tests/*.test.lua` suite in a fresh Lua 5.1
+process. These tests use fixtures and need no Rex server.
+
+Use `mise run fmt:lua` to format Lua files. Run `mise run lint:lua` to check
+them. The lint rules allow the `rex` global that the host sets.
 
 pnpm owns the formatting of its generated YAML lockfiles. `lock:check` validates
 the root and all four image profile locks with frozen pnpm installs. Biome lints
@@ -59,13 +63,19 @@ the Aube YAML lock, and `lock:check` verifies its pinned content hash.
 
 For docs-only changes, run source checks and the privacy review. Skip image checks only if runtime, builds, config and tools stay the same. Follow [AGENTS.md](../AGENTS.md) for the other checks.
 
+For changes to the CI bootstrap or host tool locks, run `mise run check:bootstrap`.
+It runs `scripts/ci-setup.sh` in a fresh Linux guest on the host architecture.
+Only the bootstrap script, Mise config, lock and npm sidecars enter the
+read-only mount. The task uses the same local runtime as the image checks.
+Pass `docker` to use Docker.
+
 ## Image checks
 
 Each runtime has its own image store. Use the same runtime to build,
 test and scan all five profiles. Report the architecture you tested.
 
-- **Linux x86_64 with rootless Podman.** Run `mise run build`, then
-  `mise run check:image:runtime` and `mise run scan`.
+- **Linux x86_64 with rootless Podman.** Run `mise run check:image` or use the
+  [isolated Podman script](#isolated-podman-checks).
 - **Apple silicon with Apple Container.** Run `mise run check:image`.
 - **Docker.** Run `mise run check:image docker` to match CI.
   Use `mise run check:image:runtime:ci` to check existing Docker images.
@@ -82,6 +92,77 @@ archive and checks its files and SHA-256 hash. It runs the Node SEA outside
 the repo with no Node on `PATH`. On macOS it also checks the ad hoc signature.
 Run `mise run test:package:live` to build the image and test the packaged CLI
 with the local engine.
+
+### Isolated Podman checks
+
+On Linux, run `scripts/podman-security.sh check` to check the context, build, test and scan
+all five profiles with rootless Podman. It scans the images even if a
+runtime check fails. Use `build`, `runtime` or `scan` to run one stage.
+Use `audit` for the dependency, host tool, repository and Chrome audits.
+
+If your shell runner asks for approval, scope it to the absolute path of
+`scripts/podman-security.sh` in this worktree. The script accepts only
+these commands. It reuses its local image store and scan cache under
+`.artifacts/podman-security/`. Find the reports under `.artifacts/`.
+
+After building the base image, run `scripts/podman-security.sh rex` to
+verify block launch, inspection, stop confirmation, restart and focus.
+Both the smoke test and capture use the same approval path.
+
+### Capture the Rex block
+
+On Linux use the base image in the private Podman store. On Apple silicon
+Macs use the base image in Apple Container. Use Rex Server 1.1 (preview 4 or
+later). Run `mise install` for Node.js, FFmpeg with libx264 and ffprobe.
+
+Put Chromium or Chrome on PATH. The recorder tries `chromium` and
+`chromium-browser` before `google-chrome`, `google-chrome-stable` and `chrome`.
+Set `REX_CAPTURE_CHROMIUM` to a command or path to override the search.
+It takes precedence over `REX_CAPTURE_CHROME`. A missing browser or invalid
+override stops capture before Rex starts. On macOS the recorder follows
+symlinks into the app bundle. For Chrome outside PATH, run
+`export REX_CAPTURE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
+Use `REX_CAPTURE_FFMPEG` to select another FFmpeg executable.
+See the [Rex capture skill](../skills/rex-block-capture/SKILL.md) for the recorder API.
+
+```sh
+# Linux
+scripts/podman-security.sh rex-capture
+
+# Apple silicon Mac
+mise run capture:rex
+```
+
+Each command starts a private Rex server. The browser measures a 1280 × 800 desktop
+viewport and a 430 × 932 mobile viewport. The task resizes the terminal and
+block to fit each grid, sends keys to Rex and renders its HTML in the browser.
+This needs no screen recording permission.
+
+Find the PNGs and silent MP4s under `.artifacts/rex-control-capture-*/`.
+The task checks the dimensions, decodes each video and verifies that the
+terminal accepts input after the block closes. Both layouts cover Shell
+launch, stop confirmation and restart. Linux also covers mount inspection.
+
+For a native Mac recording, use an unlocked Apple silicon Mac with Rex.app
+in `/Applications`. You need the current base image in Apple Container,
+FFmpeg with libx264, and the Peekaboo CLI. Open the signed Peekaboo.app
+with Screen Recording and Accessibility access. Run one capture at a time.
+
+```sh
+mise run capture:rex:native
+```
+
+The task copies Rex.app into a temporary profile and checks its connection
+to a private Unix socket. Leave the demo window open while Peekaboo records
+it. The task checks the Shell guest settings, stop, restart and terminal
+focus. It saves five PNGs and an MP4 under `.artifacts/rex-native-*/`.
+Review the window contents before sharing.
+
+Run `mise run test:register:rex` with Rex Server 1.1 (preview 4 or later) to
+check real registration and reload on a disposable server. It checks the
+action and block plugin and confirms that a session survives reload.
+Run `mise run test:package` to check that the native archive can install the
+Lua modules from its executable.
 
 ### Images and reproducibility
 
@@ -162,6 +243,21 @@ input to a real sandbox through Rex and checks the reply. It verifies that a
 second pane and a restart reuse the session, then checks that deleting the
 sandbox closes the session. It uses no agent login.
 
+#### Amber
+
+Set `AMBER_LUA` and `AMBER_BIN` to the absolute paths of Amber 0.2.5's
+`amber.lua` and executable. Build the base image, then run
+`mise run test:smoke:amber`. The test builds a release package and runs Amber
+against a pinned local Git fixture in a disposable Rex profile. It checks
+launcher errors, migration from standalone registration, and Lua reload
+after a pin change. It also checks block actions and the sandbox lifecycle.
+It uses no model login.
+
+Run `mise run test:smoke:amber -- --config-only` to check install, reload and
+block opening without a container runtime.
+On Linux, `scripts/podman-security.sh rex-amber` uses the worktree's
+verification store if you built the base image there.
+
 ## Palette screenshots
 
 Run these on an Apple silicon Mac after you build the base image. They capture checkout choices and the create, stop and restart prompts. Each run uses a temp Git checkout. It checks the container state before each shot. The commands never need a model login.
@@ -173,40 +269,6 @@ built-in window capture. It saves the PNGs under
 Use `mise run screenshots:herdr -- --auth-only` to capture the Antigravity
 login option and the Claude Code login-file input without creating a sandbox
 or building the base image.
-
-For Rex:
-
-1. Use a clean macOS test login with one Rex window on a dedicated local server.
-2. Install the [Agent Sandbox palette](usage.md#configure-rex) from the checkout under test. Enable Rex Remote Control.
-3. Set `REX_SERVER` to the test server's Unix socket endpoint.
-4. Grant Screen Recording and Accessibility to the test terminal.
-5. Get the desktop client ID from `rex client ls`, then run:
-
-```sh
-mise run screenshots:rex -- --client CLIENT_ID
-```
-
-Bring the Rex test window to the front during Swift compilation and leave it
-there. Hide the Rex sidebar so the fixture sandbox name appears only once in
-the picker. If more than one Rex window is open, pass `--window WINDOW_ID`;
-the command lists available IDs when it cannot select a unique window. It
-captures the selected window and its popovers under
-`.artifacts/screenshots/rex/`. Use English in both apps for the named UI
-checkpoints.
-
-This task uses the palette on the test server and deletes its own sandbox.
-If the task stops before cleanup, delete the demo sandbox by name with
-`agent-sandbox delete --name NAME`.
-
-To record the Rex launch demos, build the base and Codex images. Install the signed Peekaboo
-Bridge and grant it capture permissions. Grant Screen Recording to the terminal.
-Run `mise run demo:rex` for Shell and `mise run demo:rex -- --variant codex`
-for Codex. Hide personal windows and notifications. This task records the screen
-region around the demo window, including any overlapping windows. It uses a
-separate Rex app, server and sample checkout. The Codex demo disables host login
-before launch. The task saves the video and screenshot in a private temporary
-folder and deletes its sandbox. Review the full video and screenshot before
-copying them to `docs/images/`.
 
 ## Codex lifecycle
 
@@ -288,34 +350,65 @@ Mise version against OSV. Use Mise 2026.11.12 or later. The report in
 `.artifacts/mise-audit.json` includes lower and unrated findings and tools
 Mise could not look up. Trivy also scans the installed gh and apko binaries
 for Go dependencies on the current host. It records all severities in
-`.artifacts/vulnerabilities-host-*.json`. See [known dependency issues](reproducibility.md#known-dependency-issues).
+`.artifacts/vulnerabilities-host-*.json`.
 Use an isolated Trivy cache if another scan holds its lock; do not disable scans.
 
 ## CI coverage
 
-CI runs source and context checks, plus pnpm, OSV, Trivy and Chrome audits.
-The source job runs `mise run check:source`. The browser audit job checks
-the Chrome feed on every run, including the daily schedule.
-Native Linux amd64 and arm64 runners build, run and scan every profile in Docker.
-CI uploads vulnerability reports and OS SBOMs.
+Source and lock checks, release planning, and the dependency, tool and Chrome
+audits run automatically on pull requests. Linux x86_64 and Linux arm64 both
+check the Docker build context and build, run and scan every image profile.
+CI uploads vulnerability reports and OS SBOMs. If a runtime check fails, CI
+still scans the image and marks the job as failed.
 
-On macOS arm64 and Linux x86_64, CI runs `mise run test:package` and uploads
-the archive and manifest. A fresh runner on each platform downloads its
-artifact by ID. It runs `mise run test:release-binary` without a rebuild.
+### Pre-merge verification
+
+1. After automatic checks pass, open the latest **CI** run for the PR. The
+   run needs one environment approval even if the version stays the same.
+2. Review the commit and any workflow changes. Select **Review deployments**,
+   select **pre-merge-verification**, then choose **Approve and deploy**.
+   GitHub records the approval for this run.
+3. Fresh runners build and check both native CLI archives with
+   `mise run test:package`. A separate runner on each platform downloads its
+   archive and manifest by artifact ID and runs `mise run test:release-binary`
+   without a rebuild.
+4. Wait for `merge-readiness` to pass. It requires successful source and
+   release checks, audits, both image checks, approval, packaging, and
+   native verification. A new push cancels the previous PR run and needs
+   a fresh approval. Update the branch when `main` advances.
+
+| Coverage            | Linux x86_64   | Linux arm64        | macOS arm64 |
+| ------------------- | -------------- | ------------------ | ----------- |
+| Docker image checks | `ubuntu-24.04` | `ubuntu-24.04-arm` |             |
+| Native CLI package  | `ubuntu-24.04` |                    | `macos-15`  |
 
 Linux tests the packaged CLI with rootless Podman.
 [GitHub-hosted Macs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 verify the signature and run the native CLI. They cannot run nested VMs,
 so test Apple Container on a local Mac before publication.
 
-CI runs image checks and scans after a successful build. If a runtime
-check fails, CI still scans the image and marks the job as failed.
-
-Full CI runs on pull requests, pushes to `main` and manual requests.
-A new run for a pull request cancels the previous run for that PR.
-To test a branch before opening a PR, start CI manually.
+If a native runner never starts, check the job annotations and
+retry the failed job on the latest PR run.
+Use **Run workflow** to test packages before opening a PR. Only a PR run
+reports the `merge-readiness` check used for merging.
 
 At **00:00 UTC** each day, CI audits tools and scans all images. Turn on Dependabot alerts, not update PRs.
+
+#### Repository settings
+
+Ask the maintainer before setting up `pre-merge-verification` in
+**Settings → Environments**. Add the maintainer as a required reviewer and allow
+self-review. Turn off admin bypass and leave secrets out of this environment.
+If you set branch rules, allow PR merge refs.
+
+The approval job checks the review log for this run. If the log has no
+approval for this environment, the job fails.
+
+Once the workflow is on `main`, verify that the latest run of every open PR
+targeting `main` reports `merge-readiness`. Then, with maintainer approval,
+require that check from GitHub Actions in an active ruleset for `main`. Require
+branches to be up to date and leave the bypass list empty. Keep any existing
+PR rules. Wait to enable the rule if an open PR lacks the check.
 
 ## Releases
 
@@ -334,6 +427,10 @@ need no release notes.
 CI uses Git and version sort to compare the version with the event’s base SHA.
 Only a push to `main` with a higher version can trigger a release.
 Changelog Reader checks the notes.
+
+An unchanged version on `main` skips package builds and publication. A version
+bump builds and verifies both archives on fresh runners from the merged commit.
+The release job uses only the archive artifacts from that run.
 
 Once source checks, audits, image checks and both native test suites pass,
 CI downloads the tested artifacts by ID. It checks each archive and combines

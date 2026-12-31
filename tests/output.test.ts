@@ -898,14 +898,22 @@ test("palette management lists only managed sandboxes belonging to the selected 
   fixture((root, env) => {
     env.JSON_TEST_SYSTEM_STATE = join(root, "container-service");
     const managed = { "dev.agent-container.managed": "true" };
-    const rex = { "dev.agent-container.rex-session": "session:example" };
+    const endpoint = "unix:///tmp/fixture-rex.sock";
+    const rex = {
+      "dev.agent-container.rex-session": "session:example",
+      "dev.agent-container.rex-server": endpoint,
+    };
     const entry = (id: string, state: string, labels: object) => ({
       configuration: { id, labels },
       status: { state },
     });
     env.JSON_TEST_LIST = JSON.stringify([
       entry("running-rex", "running", { ...managed, ...rex }),
-      entry("stopped-rex", "stopped", { ...managed, ...rex }),
+      entry("stopped-rex", "stopped", {
+        ...managed,
+        ...rex,
+        "dev.agent-container.rex-server": "unix:///tmp/other-rex.sock",
+      }),
       entry("stopped-herdr", "stopped", {
         ...managed,
         "dev.agent-container.herdr": "true",
@@ -924,6 +932,11 @@ test("palette management lists only managed sandboxes belonging to the selected 
     ]);
     assert.deepEqual(list("--herdr"), [
       { name: "stopped-herdr", state: "stopped" },
+    ]);
+    env.AGENT_SANDBOX_REX_PREVIEW = "1";
+    env.REX_SERVER = endpoint;
+    assert.deepEqual(list("--rex"), [
+      { name: "running-rex", state: "running" },
     ]);
     assert.equal(readFileSync(env.JSON_TEST_SYSTEM_STATE, "utf8"), "running");
   }));
@@ -946,6 +959,26 @@ test("palette context resolves an explicit checkout without starting a runtime",
       context.programs.map((entry: { id: string }) => entry.id),
       ["shell", "codex", "opencode", "claude", "agy"],
     );
+    assert.equal(context.git, undefined);
+    Object.assign(env, {
+      AGENT_SANDBOX_REX_PREVIEW: "1",
+      CONTAINER_DNS: "192.0.2.1",
+      GIT_AUTHOR_NAME: "Test Author",
+      GIT_AUTHOR_EMAIL: "author@example.invalid",
+      GIT_COMMITTER_NAME: "Test Committer",
+      GIT_COMMITTER_EMAIL: "committer@example.invalid",
+    });
+    const rex = data([`--mount-git=${folder}`]);
+    assert.equal(rex.defaults.cpus, "4");
+    assert.equal(rex.defaults.memory, "4G");
+    assert.equal(rex.defaults.dns, "192.0.2.1");
+    assert.deepEqual(rex.git, {
+      GIT_AUTHOR_NAME: "Test Author",
+      GIT_AUTHOR_EMAIL: "author@example.invalid",
+      GIT_COMMITTER_NAME: "Test Committer",
+      GIT_COMMITTER_EMAIL: "committer@example.invalid",
+    });
+    assert.deepEqual(data().git, {});
     assert.equal(data().checkout, null);
     assert.equal(data([`--mount-git=${join(root, "missing")}`]).checkout, null);
     assert.equal(readFileSync(env.JSON_TEST_LOG!, "utf8"), "");
